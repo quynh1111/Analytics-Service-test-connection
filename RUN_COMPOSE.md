@@ -1,114 +1,86 @@
-# RUN_COMPOSE.md – Hướng dẫn chạy Lab 05
+# HƯỚNG DẪN CHẠY VÀ VẬN HÀNH TOÀN BỘ HỆ SINH THÁI DỊCH VỤ DOCKER COMPOSE (LAB 05)
+## Học phần: FIT4110 – Dịch vụ kết nối và Công nghệ nền tảng
+### Nhóm: Analytics Service (`team-analytics` / Quỳnh Đinh Trọng)
 
-Tài liệu này hướng dẫn người khác clone repo sạch và chạy lại stack Compose của Lab 05.
-
----
-
-## 1. Clone repo
-
-```bash
-git clone <repo-url>
-cd FIT4110_lab05_docker_compose_readiness
-```
+Tài liệu này hướng dẫn chi tiết cách khởi động, vận hành và kiểm thử tự động toàn bộ hệ sinh thái **5 Microservices + Cơ sở dữ liệu PostgreSQL** của Smart Campus dựa trên hợp đồng [`event-contract-template.md`](file:///d:/daihoc/DichVuKetNoiVaCongNgheNenTang/FIT4110_lab05_docker_compose/contracts/event-contract-template.md).
 
 ---
 
-## 2. Cài dependencies cho Newman/Prism/Spectral (tuỳ chọn)
+## 1. Danh sách các dịch vụ trong Docker Compose Stack
 
-```bash
-npm install
-```
+| Container Name | Service | Cổng | Vai trò |
+|---|---|:---:|---|
+| **`fit4110-api-lab05`** | **Analytics Service** | `8000` | Consumer trung tâm, lưu DB, cung cấp API Dashboard (`/daily-summary`, `/metrics/...`). |
+| **`fit4110-iot-lab05`** | **IoT Ingestion (Pair 06)** | `8001` | Đo cảm biến, phát sinh `telemetry.ingested` và `device.status.changed`. |
+| **`fit4110-ai-lab05`** | **AI Vision (Pair 07)** | `9000` | Phân tích ảnh `/predict`, `/detect`, phát sinh `camera.motion.detected`. |
+| **`fit4110-core-lab05`** | **Core Business (Pair 08)** | `8003` | Đánh giá policy `/policies/evaluate`, phát sinh `business.alert.created`. |
+| **`fit4110-gate-lab05`** | **Access Gate (Pair 09)** | `8004` | Xác thực thẻ `/gates/verify`, phát sinh `access.log.created`, `access.denied`. |
+| **`fit4110-db-lab05`** | **PostgreSQL Database** | `5432` | Lưu trữ dữ liệu chuỗi thời gian bền vững với Named Volume `db-data`. |
 
 ---
 
-## 3. Build & chạy stack Docker Compose
+## 2. Các bước chạy nhanh (3 bước)
 
+### Bước 1: Chuẩn bị file cấu hình môi trường
 ```bash
-# Copy .env.example sang .env và chỉnh sửa nếu cần
 cp .env.example .env
+```
 
-# Build images (nếu chưa có) và khởi động các container trong nền
+### Bước 2: Khởi động toàn bộ stack với Docker Compose
+```bash
 docker compose up -d --build
 ```
+> **Giải thích:** Docker Compose sẽ build image, khởi tạo mạng nội bộ `team-internal` và mạng kết nối `class-net`, khởi động DB và AI service trước (`condition: service_healthy`), sau đó khởi động Analytics Service và các Producer services.
 
-Lệnh trên sẽ tạo các container:
-
-- `fit4110-db-lab05` (PostgreSQL)
-- `fit4110-ai-lab05` (AI service mẫu chạy port 9000)
-- `fit4110-api-lab05` (API FastAPI trên port 8000)
-
-Theo dõi log:
-
+### Bước 3: Kiểm tra trạng thái các container
 ```bash
-docker compose logs -f
+docker compose ps
 ```
+> **Kết quả mong đợi:** Tất cả 6 containers đều ở trạng thái `Up (healthy)`.
 
-Sau vài giây, kiểm tra health của mỗi service:
+---
+
+## 3. Kiểm tra Healthcheck từng service
 
 ```bash
-# API
+# 1. Analytics Service
 curl http://localhost:8000/health
 
-# AI service
+# 2. IoT Ingestion Service (Pair 06)
+curl http://localhost:8001/health
+
+# 3. AI Vision Service (Pair 07)
 curl http://localhost:9000/health
 
-# DB readiness
-docker exec -it fit4110-db-lab05 pg_isready -U $POSTGRES_USER
-```
+# 4. Core Business Service (Pair 08)
+curl http://localhost:8003/health
 
-Bạn cũng có thể truy cập endpoint `/predict` của AI service để xem kết quả mẫu:
+# 5. Access Gate Service (Pair 09)
+curl http://localhost:8004/health
 
-```bash
-curl -X POST http://localhost:9000/predict
+# 6. Database PostgreSQL
+docker exec fit4110-db-lab05 pg_isready -U analytics_user
 ```
 
 ---
 
-## 4. Chạy Newman test trên stack Compose (tuỳ chọn)
+## 4. Chạy kiểm thử tự động toàn diện với Newman
 
+Chạy bộ test suite kiểm tra toàn bộ luồng tích hợp giữa 5 service:
 ```bash
 npm run test:compose
 ```
-
-Report sinh tại:
-
-```text
-reports/newman-lab05-compose.xml
-reports/newman-lab05-compose.html
-```
+> Báo cáo HTML và XML sẽ được xuất vào thư mục `reports/`:
+> - `reports/newman-lab05-compose.html`
+> - `reports/newman-lab05-compose.xml`
 
 ---
 
-## 5. Dừng stack
-
-Khi không cần nữa, dừng và xoá các container bằng:
-
+## 5. Dừng hệ thống khi không sử dụng
 ```bash
 docker compose down
 ```
-
-Nếu muốn xoá volume dữ liệu của DB, thêm tuỳ chọn `-v`:
-
-```bash
-docker compose down -v
-```
-
----
-
-## 6. Lệnh nhanh
-
-Bạn có thể dùng Makefile:
-
-```bash
-make compose-up
-make compose-down
-make logs
-```
-
----
-
-## 7. Mẹo gỡ lỗi
-
-- Sử dụng `docker compose ps` để xem trạng thái container.
-- Nếu API trả lỗi kết nối DB, hãy kiểm tra biến môi trường `POSTGRES_*` trong `.env` và đảm bảo DB đã sẵn sàng (`pg_isready`).
-- Nếu AI service cần tải mô hình lớn, tăng `start_period` của healthcheck trong `docker-compose.yml`.
+> Để xóa sạch cả dữ liệu database trong volume:
+> ```bash
+> docker compose down -v
+> ```

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="FIT4110 Lab05 Smart Campus Compose Verification" tests="24" time="1.134">
+  <testsuite name="00_Multi_Service_Health / GET /health - Analytics Service is alive" id="0f6d2ab9-f317-4388-9edb-0c5ee7a5b078" timestamp="2026-08-25T01:45:08.167Z" tests="3" failures="0" errors="0" time="0.105">
+    <testcase name="Status code is 200" time="0.105" classname="00MultiServiceHealthGetHealthAnalyticsServiceIsAlive"/>
+    <testcase name="Response has status ok" time="0.105" classname="00MultiServiceHealthGetHealthAnalyticsServiceIsAlive"/>
+    <testcase name="Response identifies analytics service" time="0.105" classname="00MultiServiceHealthGetHealthAnalyticsServiceIsAlive"/>
+  </testsuite>
+  <testsuite name="00_Multi_Service_Health / GET /health - IoT Ingestion Service is alive (Pair 06)" id="2b2cf2a2-10b9-4c2f-84cb-703cb3718226" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.023">
+    <testcase name="Status code is 200" time="0.023" classname="00MultiServiceHealthGetHealthIoTIngestionServiceIsAlivePair06"/>
+    <testcase name="IoT Service is healthy" time="0.023" classname="00MultiServiceHealthGetHealthIoTIngestionServiceIsAlivePair06"/>
+  </testsuite>
+  <testsuite name="00_Multi_Service_Health / GET /health - AI Vision Service is alive (Pair 07)" id="1d3ba6dd-6331-441d-83a2-21b16988d885" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.019">
+    <testcase name="Status code is 200" time="0.019" classname="00MultiServiceHealthGetHealthAiVisionServiceIsAlivePair07"/>
+    <testcase name="AI Vision Service is healthy" time="0.019" classname="00MultiServiceHealthGetHealthAiVisionServiceIsAlivePair07"/>
+  </testsuite>
+  <testsuite name="00_Multi_Service_Health / GET /health - Core Business Service is alive (Pair 08)" id="75c3a1f2-2d07-404e-8878-9a26cab08ef2" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.024">
+    <testcase name="Status code is 200" time="0.024" classname="00MultiServiceHealthGetHealthCoreBusinessServiceIsAlivePair08"/>
+    <testcase name="Core Business Service is healthy" time="0.024" classname="00MultiServiceHealthGetHealthCoreBusinessServiceIsAlivePair08"/>
+  </testsuite>
+  <testsuite name="00_Multi_Service_Health / GET /health - Access Gate Service is alive (Pair 09)" id="0f214a13-acd9-4460-a818-7893a2110232" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.018">
+    <testcase name="Status code is 200" time="0.018" classname="00MultiServiceHealthGetHealthAccessGateServiceIsAlivePair09"/>
+    <testcase name="Access Gate Service is healthy" time="0.018" classname="00MultiServiceHealthGetHealthAccessGateServiceIsAlivePair09"/>
+  </testsuite>
+  <testsuite name="01_Producer_Event_Emissions / POST /api/v1/iot/emit-telemetry - Pair 06 emits telemetry to Analytics" id="2c7706dd-a20d-4405-a2ca-3ef9716220cd" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.128">
+    <testcase name="Status code is 200" time="0.128" classname="01ProducerEventEmissionsPostApiV1IotEmitTelemetryPair06EmitsTelemetryToAnalytics"/>
+    <testcase name="Event is emitted successfully" time="0.128" classname="01ProducerEventEmissionsPostApiV1IotEmitTelemetryPair06EmitsTelemetryToAnalytics"/>
+  </testsuite>
+  <testsuite name="01_Producer_Event_Emissions / POST /api/v1/camera/emit-motion - Pair 07 emits motion to Analytics" id="f3fcfc00-08f1-49ae-9d46-abbfccef2d0d" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.095">
+    <testcase name="Status code is 200" time="0.095" classname="01ProducerEventEmissionsPostApiV1CameraEmitMotionPair07EmitsMotionToAnalytics"/>
+    <testcase name="Motion event emitted" time="0.095" classname="01ProducerEventEmissionsPostApiV1CameraEmitMotionPair07EmitsMotionToAnalytics"/>
+  </testsuite>
+  <testsuite name="01_Producer_Event_Emissions / POST /api/v1/business/emit-alert - Pair 08 emits alert to Analytics" id="726c9ca8-7181-4d4f-941f-6894c48096f1" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.102">
+    <testcase name="Status code is 200" time="0.102" classname="01ProducerEventEmissionsPostApiV1BusinessEmitAlertPair08EmitsAlertToAnalytics"/>
+    <testcase name="Business alert emitted" time="0.102" classname="01ProducerEventEmissionsPostApiV1BusinessEmitAlertPair08EmitsAlertToAnalytics"/>
+  </testsuite>
+  <testsuite name="01_Producer_Event_Emissions / POST /api/v1/gates/emit-access - Pair 09 emits access log to Analytics" id="22db4687-0d9e-488c-b9e8-48eb8c857d2f" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.086">
+    <testcase name="Status code is 200" time="0.086" classname="01ProducerEventEmissionsPostApiV1GatesEmitAccessPair09EmitsAccessLogToAnalytics"/>
+    <testcase name="Access log emitted" time="0.086" classname="01ProducerEventEmissionsPostApiV1GatesEmitAccessPair09EmitsAccessLogToAnalytics"/>
+  </testsuite>
+  <testsuite name="02_AI_and_Services_Functional / POST /predict - AI Model returns predictions" id="00e60fff-57cf-4596-89d7-b7ee799246e0" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.009">
+    <testcase name="Status code is 200" time="0.009" classname="02AiAndServicesFunctionalPostPredictAiModelReturnsPredictions"/>
+    <testcase name="AI returns detected objects" time="0.009" classname="02AiAndServicesFunctionalPostPredictAiModelReturnsPredictions"/>
+  </testsuite>
+  <testsuite name="02_AI_and_Services_Functional / POST /api/v1/policies/evaluate - Core evaluates policy" id="e65cd32c-2f10-4e7c-a828-9d47ceec503a" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.008">
+    <testcase name="Status code is 200" time="0.008" classname="02AiAndServicesFunctionalPostApiV1PoliciesEvaluateCoreEvaluatesPolicy"/>
+    <testcase name="Policy evaluation returns decision" time="0.008" classname="02AiAndServicesFunctionalPostApiV1PoliciesEvaluateCoreEvaluatesPolicy"/>
+  </testsuite>
+  <testsuite name="02_AI_and_Services_Functional / POST /api/v1/gates/verify - Gate verifies card" id="0f922e8c-6ac5-4990-b838-30ec58e1db7f" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="Status code is 200" time="0.007" classname="02AiAndServicesFunctionalPostApiV1GatesVerifyGateVerifiesCard"/>
+    <testcase name="Access granted is true" time="0.007" classname="02AiAndServicesFunctionalPostApiV1GatesVerifyGateVerifiesCard"/>
+  </testsuite>
+  <testsuite name="02_AI_and_Services_Functional / POST /api/v1/analytics/trigger-sync - Trigger multi-service sync and AI" id="0af642cd-3efb-4bb0-9120-2c6452618204" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.217">
+    <testcase name="Status code is 200" time="0.217" classname="02AiAndServicesFunctionalPostApiV1AnalyticsTriggerSyncTriggerMultiServiceSyncAndAi"/>
+    <testcase name="Sync status is synchronized" time="0.217" classname="02AiAndServicesFunctionalPostApiV1AnalyticsTriggerSyncTriggerMultiServiceSyncAndAi"/>
+  </testsuite>
+  <testsuite name="03_Analytics_Aggregated_Reports / GET /api/v1/analytics/daily-summary - get daily report" id="017d95f9-a70b-49c6-9fe8-0e1ade542523" timestamp="2026-08-25T01:45:08.167Z" tests="3" failures="0" errors="0" time="0.011">
+    <testcase name="Status code is 200" time="0.011" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsDailySummaryGetDailyReport"/>
+    <testcase name="Daily summary has total_access" time="0.011" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsDailySummaryGetDailyReport"/>
+    <testcase name="Daily summary has total_alerts" time="0.011" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsDailySummaryGetDailyReport"/>
+  </testsuite>
+  <testsuite name="03_Analytics_Aggregated_Reports / GET /api/v1/analytics/metrics/temperature - get temperature metrics" id="60534db5-e47a-4cf4-a2d1-cb047ccb011f" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.024">
+    <testcase name="Status code is 200" time="0.024" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsMetricsTemperatureGetTemperatureMetrics"/>
+    <testcase name="Response is array of temperature metrics" time="0.024" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsMetricsTemperatureGetTemperatureMetrics"/>
+  </testsuite>
+  <testsuite name="03_Analytics_Aggregated_Reports / GET /api/v1/analytics/metrics/access-stats - get access stats" id="7b61f94b-8ee1-4d19-b0d4-a0cfa878bbb1" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.016">
+    <testcase name="Status code is 200" time="0.016" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsMetricsAccessStatsGetAccessStats"/>
+    <testcase name="Response is array of access stats" time="0.016" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsMetricsAccessStatsGetAccessStats"/>
+  </testsuite>
+  <testsuite name="03_Analytics_Aggregated_Reports / GET /api/v1/analytics/metrics/events - get anomaly events" id="09e7ecf5-6f83-490a-8ebb-eaa3254443b0" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.014">
+    <testcase name="Status code is 200" time="0.014" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsMetricsEventsGetAnomalyEvents"/>
+    <testcase name="Response contains anomaly events" time="0.014" classname="03AnalyticsAggregatedReportsGetApiV1AnalyticsMetricsEventsGetAnomalyEvents"/>
+  </testsuite>
+  <testsuite name="04_Auth_Security / GET /api/v1/analytics/daily-summary - missing token returns 401" id="8585afbf-f6b6-4754-8149-4daf1cb9408f" timestamp="2026-08-25T01:45:08.167Z" tests="1" failures="0" errors="0" time="0.020">
+    <testcase name="Missing token returns 401" time="0.020" classname="04AuthSecurityGetApiV1AnalyticsDailySummaryMissingTokenReturns401"/>
+  </testsuite>
+  <testsuite name="04_Auth_Security / GET /api/v1/analytics/daily-summary - invalid token returns 401" id="168a87ce-e410-4f07-8ceb-18dacb258154" timestamp="2026-08-25T01:45:08.167Z" tests="1" failures="0" errors="0" time="0.013">
+    <testcase name="Invalid token returns 401" time="0.013" classname="04AuthSecurityGetApiV1AnalyticsDailySummaryInvalidTokenReturns401"/>
+  </testsuite>
+  <testsuite name="05_Negative_Validation / GET /api/v1/analytics/daily-summary - invalid date returns 400" id="31b17f4e-b163-4e9e-abdd-aafd2253ad62" timestamp="2026-08-25T01:45:08.167Z" tests="1" failures="0" errors="0" time="0.067">
+    <testcase name="Invalid date format returns 400" time="0.067" classname="05NegativeValidationGetApiV1AnalyticsDailySummaryInvalidDateReturns400"/>
+  </testsuite>
+  <testsuite name="05_Negative_Validation / GET /api/v1/analytics/metrics/events - limit above 100 returns 422" id="6d080e96-6f8c-4e5d-9a24-efb0c520fa3b" timestamp="2026-08-25T01:45:08.167Z" tests="1" failures="0" errors="0" time="0.025">
+    <testcase name="Limit above max returns 422" time="0.025" classname="05NegativeValidationGetApiV1AnalyticsMetricsEventsLimitAbove100Returns422"/>
+  </testsuite>
+  <testsuite name="06_Boundary_Reliability / POST /api/v1/analytics/events/ingest - duplicate eventId handled idempotently" id="59383fec-946c-4a93-94e1-5fda7b01bca6" timestamp="2026-08-25T01:45:08.167Z" tests="1" failures="0" errors="0" time="0.018">
+    <testcase name="First ingestion returns 201 or 200" time="0.018" classname="06BoundaryReliabilityPostApiV1AnalyticsEventsIngestDuplicateEventIdHandledIdempotently"/>
+  </testsuite>
+  <testsuite name="06_Boundary_Reliability / POST /api/v1/analytics/events/ingest - second duplicate returns 200 OK" id="84a908cf-a519-4940-8082-7fb8a098571c" timestamp="2026-08-25T01:45:08.167Z" tests="2" failures="0" errors="0" time="0.024">
+    <testcase name="Idempotent duplicate returns 200 OK" time="0.024" classname="06BoundaryReliabilityPostApiV1AnalyticsEventsIngestSecondDuplicateReturns200Ok"/>
+    <testcase name="Message mentions duplicate detected" time="0.024" classname="06BoundaryReliabilityPostApiV1AnalyticsEventsIngestSecondDuplicateReturns200Ok"/>
+  </testsuite>
+  <testsuite name="07_NonFunctional_SLA / GET /api/v1/analytics/daily-summary - response latency under 1000ms" id="8f612bdc-be33-4864-9fc5-fa86a8e51126" timestamp="2026-08-25T01:45:08.167Z" tests="1" failures="0" errors="0" time="0.061">
+    <testcase name="Response time is under 1000ms SLA" time="0.061" classname="07NonFunctionalSlaGetApiV1AnalyticsDailySummaryResponseLatencyUnder1000Ms"/>
+  </testsuite>
+</testsuites>

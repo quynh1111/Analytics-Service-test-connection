@@ -1,0 +1,4 @@
+extends: ["spectral:oas"]
+rules:
+  operation-description: warn
+  info-contact: warn

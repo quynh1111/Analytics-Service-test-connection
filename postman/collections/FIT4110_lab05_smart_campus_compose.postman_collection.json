@@ -1,0 +1,688 @@
+{
+  "info": {
+    "_postman_id": "8a7b6c5d-4e3f-2a1b-0c9d-8e7f6a5b4c3d",
+    "name": "FIT4110 Lab05 Smart Campus Compose Verification",
+    "description": "Comprehensive Newman test suite for all 5 Smart Campus microservices and Analytics Service orchestrated in Docker Compose.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00_Multi_Service_Health",
+      "item": [
+        {
+          "name": "GET /health - Analytics Service is alive",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Response has status ok', function () { pm.expect(jsonData.status).to.eql('ok'); });",
+                  "pm.test('Response identifies analytics service', function () { pm.expect(jsonData.service).to.eql('analytics-service'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /health - IoT Ingestion Service is alive (Pair 06)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{iotUrl}}/health",
+              "host": ["{{iotUrl}}"],
+              "path": ["health"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('IoT Service is healthy', function () { pm.expect(jsonData.service).to.eql('iot-ingestion'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /health - AI Vision Service is alive (Pair 07)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{aiUrl}}/health",
+              "host": ["{{aiUrl}}"],
+              "path": ["health"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('AI Vision Service is healthy', function () { pm.expect(jsonData.service).to.eql('ai-vision'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /health - Core Business Service is alive (Pair 08)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{coreUrl}}/health",
+              "host": ["{{coreUrl}}"],
+              "path": ["health"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Core Business Service is healthy', function () { pm.expect(jsonData.service).to.eql('core-business'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /health - Access Gate Service is alive (Pair 09)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateUrl}}/health",
+              "host": ["{{gateUrl}}"],
+              "path": ["health"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Access Gate Service is healthy', function () { pm.expect(jsonData.service).to.eql('access-gate'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01_Producer_Event_Emissions",
+      "item": [
+        {
+          "name": "POST /api/v1/iot/emit-telemetry - Pair 06 emits telemetry to Analytics",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"deviceId\": \"SENSOR-001\", \"zoneId\": \"ROOM-101\", \"metric\": \"temperature\", \"value\": 32.5, \"unit\": \"celsius\"}"
+            },
+            "url": {
+              "raw": "{{iotUrl}}/api/v1/iot/emit-telemetry",
+              "host": ["{{iotUrl}}"],
+              "path": ["api", "v1", "iot", "emit-telemetry"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Event is emitted successfully', function () { pm.expect(jsonData.status).to.be.oneOf(['emitted', 'stored_locally']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/camera/emit-motion - Pair 07 emits motion to Analytics",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{aiUrl}}/api/v1/camera/emit-motion?camera_id=CAM-A101-01&location_id=A101",
+              "host": ["{{aiUrl}}"],
+              "path": ["api", "v1", "camera", "emit-motion"],
+              "query": [
+                { "key": "camera_id", "value": "CAM-A101-01" },
+                { "key": "location_id", "value": "A101" }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Motion event emitted', function () { pm.expect(jsonData.status).to.be.oneOf(['emitted', 'stored_locally']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/business/emit-alert - Pair 08 emits alert to Analytics",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/business/emit-alert?alert_type=CAPACITY_LIMIT&location=BUILDING-A&severity=HIGH",
+              "host": ["{{coreUrl}}"],
+              "path": ["api", "v1", "business", "emit-alert"],
+              "query": [
+                { "key": "alert_type", "value": "CAPACITY_LIMIT" },
+                { "key": "location", "value": "BUILDING-A" },
+                { "key": "severity", "value": "HIGH" }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Business alert emitted', function () { pm.expect(jsonData.status).to.be.oneOf(['emitted', 'stored_locally']); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/gates/emit-access - Pair 09 emits access log to Analytics",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{gateUrl}}/api/v1/gates/emit-access?gate_id=GATE-01&card_id=CARD-998811&direction=IN",
+              "host": ["{{gateUrl}}"],
+              "path": ["api", "v1", "gates", "emit-access"],
+              "query": [
+                { "key": "gate_id", "value": "GATE-01" },
+                { "key": "card_id", "value": "CARD-998811" },
+                { "key": "direction", "value": "IN" }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Access log emitted', function () { pm.expect(jsonData.status).to.be.oneOf(['emitted', 'stored_locally']); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02_AI_and_Services_Functional",
+      "item": [
+        {
+          "name": "POST /predict - AI Model returns predictions",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{aiUrl}}/predict",
+              "host": ["{{aiUrl}}"],
+              "path": ["predict"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('AI returns detected objects', function () { pm.expect(jsonData.objects).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/policies/evaluate - Core evaluates policy",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"policy_type\": \"ACCESS_POLICY\", \"location\": \"GATE-01\", \"subject_id\": \"STU-2026-001\", \"subject_type\": \"student\"}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/policies/evaluate",
+              "host": ["{{coreUrl}}"],
+              "path": ["api", "v1", "policies", "evaluate"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Policy evaluation returns decision', function () { pm.expect(jsonData.decision).to.eql('ALLOW'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/gates/verify - Gate verifies card",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"gate_id\": \"GATE-01\", \"card_id\": \"CARD-998811\", \"direction\": \"IN\"}"
+            },
+            "url": {
+              "raw": "{{gateUrl}}/api/v1/gates/verify",
+              "host": ["{{gateUrl}}"],
+              "path": ["api", "v1", "gates", "verify"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Access granted is true', function () { pm.expect(jsonData.access_granted).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/analytics/trigger-sync - Trigger multi-service sync and AI",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/trigger-sync",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "trigger-sync"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Sync status is synchronized', function () { pm.expect(jsonData.status).to.eql('synchronized'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03_Analytics_Aggregated_Reports",
+      "item": [
+        {
+          "name": "GET /api/v1/analytics/daily-summary - get daily report",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/daily-summary?date=2026-08-13",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "daily-summary"],
+              "query": [{ "key": "date", "value": "2026-08-13" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Daily summary has total_access', function () { pm.expect(jsonData.total_access).to.be.a('number'); });",
+                  "pm.test('Daily summary has total_alerts', function () { pm.expect(jsonData.total_alerts).to.be.a('number'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/analytics/metrics/temperature - get temperature metrics",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/metrics/temperature?room_id=ROOM-101",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "metrics", "temperature"],
+              "query": [{ "key": "room_id", "value": "ROOM-101" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Response is array of temperature metrics', function () { pm.expect(jsonData).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/analytics/metrics/access-stats - get access stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/metrics/access-stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "metrics", "access-stats"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Response is array of access stats', function () { pm.expect(jsonData).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/analytics/metrics/events - get anomaly events",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/metrics/events?limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "metrics", "events"],
+              "query": [{ "key": "limit", "value": "10" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Response contains anomaly events', function () { pm.expect(jsonData).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04_Auth_Security",
+      "item": [
+        {
+          "name": "GET /api/v1/analytics/daily-summary - missing token returns 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/daily-summary?date=2026-08-13",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "daily-summary"],
+              "query": [{ "key": "date", "value": "2026-08-13" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Missing token returns 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/analytics/daily-summary - invalid token returns 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer invalid-token-xyz" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/daily-summary?date=2026-08-13",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "daily-summary"],
+              "query": [{ "key": "date", "value": "2026-08-13" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Invalid token returns 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05_Negative_Validation",
+      "item": [
+        {
+          "name": "GET /api/v1/analytics/daily-summary - invalid date returns 400",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/daily-summary?date=invalid-date",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "daily-summary"],
+              "query": [{ "key": "date", "value": "invalid-date" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Invalid date format returns 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /api/v1/analytics/metrics/events - limit above 100 returns 422",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/metrics/events?limit=101",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "metrics", "events"],
+              "query": [{ "key": "limit", "value": "101" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Limit above max returns 422', function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06_Boundary_Reliability",
+      "item": [
+        {
+          "name": "POST /api/v1/analytics/events/ingest - duplicate eventId handled idempotently",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"eventId\": \"idempotent-test-001\", \"eventType\": \"telemetry.ingested\", \"occurredAt\": \"2026-08-13T09:15:00Z\", \"correlationId\": \"corr-001\", \"source\": \"iot-ingestion\", \"data\": {\"deviceId\": \"SENSOR-001\", \"value\": 30.0}}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/events/ingest",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "events", "ingest"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('First ingestion returns 201 or 200', function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/analytics/events/ingest - second duplicate returns 200 OK",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"eventId\": \"idempotent-test-001\", \"eventType\": \"telemetry.ingested\", \"occurredAt\": \"2026-08-13T09:15:00Z\", \"correlationId\": \"corr-001\", \"source\": \"iot-ingestion\", \"data\": {\"deviceId\": \"SENSOR-001\", \"value\": 30.0}}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/events/ingest",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "events", "ingest"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Idempotent duplicate returns 200 OK', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.test('Message mentions duplicate detected', function () { pm.expect(jsonData.message).to.include('duplicate'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07_NonFunctional_SLA",
+      "item": [
+        {
+          "name": "GET /api/v1/analytics/daily-summary - response latency under 1000ms",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{authToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/daily-summary?date=2026-08-13",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "daily-summary"],
+              "query": [{ "key": "date", "value": "2026-08-13" }]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Response time is under 1000ms SLA', function () { pm.expect(pm.response.responseTime).to.be.below(1000); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
