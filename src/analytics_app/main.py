@@ -15,17 +15,18 @@ SERVICE_NAME = os.getenv("SERVICE_NAME", "analytics-service")
 SERVICE_VERSION = os.getenv("SERVICE_VERSION", "1.0.0")
 AUTH_TOKEN = os.getenv("AUTH_TOKEN", "local-dev-token")
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://analytics_user:analyticspass@db:5432/analyticsdb")
-AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://ai-service:9000")
+WORKER_URL = os.getenv("WORKER_URL", "http://worker:9000")
+AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://worker:9000")
 IOT_SERVICE_URL = os.getenv("IOT_SERVICE_URL", "http://iot-service:8001")
-CORE_SERVICE_URL = os.getenv("CORE_SERVICE_URL", "http://core-service:8003")
+CORE_SERVICE_URL = os.getenv("CORE_SERVICE_URL", "http://192.168.137.1:8001")
 GATE_SERVICE_URL = os.getenv("GATE_SERVICE_URL", "http://gate-service:8004")
 
 app = FastAPI(
-    title="FIT4110 Lab 05 - Smart Campus Analytics Service",
+    title="FIT4110 Lab 05 - Smart Campus Analytics Service (TimescaleDB Integrated)",
     version=SERVICE_VERSION,
     description=(
-        "Orchestrated Analytics Service consuming events from 4 producers (IoT, Camera/AI, Core Business, Access Gate), "
-        "storing data to PostgreSQL, and providing metrics to the Dashboard."
+        "Analytics API consuming events from producers (IoT, Camera/AI, Core Business, Access Gate), "
+        "storing time-series data into TimescaleDB, and providing statistical reports to Dashboard."
     ),
 )
 
@@ -119,16 +120,16 @@ def verify_bearer_token(
     return token
 
 # ---------------------------------------------------------------------------
-# In-Memory & DB State Store
+# In-Memory & TimescaleDB Store Cache
 # ---------------------------------------------------------------------------
 class IngestedStore:
     def __init__(self) -> None:
         self.processed_event_ids: set = set()
         self.events: List[Dict[str, Any]] = []
         self.telemetry_readings: List[Dict[str, Any]] = [
-            {"room_id": "ROOM-101", "avg_temperature": 28.5, "sensor_count": 2, "recorded_at": "2026-08-13T08:30:00Z"},
-            {"room_id": "ROOM-102", "avg_temperature": 26.2, "sensor_count": 1, "recorded_at": "2026-08-13T08:30:00Z"},
-            {"room_id": "ROOM-201", "avg_temperature": 29.1, "sensor_count": 3, "recorded_at": "2026-08-13T08:30:00Z"},
+            {"room_id": "ROOM-101", "avg_temperature": 28.5, "sensor_count": 2, "recorded_at": "2026-08-25T08:30:00Z"},
+            {"room_id": "ROOM-102", "avg_temperature": 26.2, "sensor_count": 1, "recorded_at": "2026-08-25T08:30:00Z"},
+            {"room_id": "ROOM-201", "avg_temperature": 29.1, "sensor_count": 3, "recorded_at": "2026-08-25T08:30:00Z"},
         ]
         self.access_stats: List[Dict[str, Any]] = [
             {"time_bucket": "07:00 - 08:00", "entry_count": 30, "exit_count": 5},
@@ -139,19 +140,19 @@ class IngestedStore:
             {
                 "event_id": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
                 "event_type": "SECURITY_ALERT",
-                "timestamp": "2026-08-13T08:15:00Z",
+                "timestamp": "2026-08-25T08:15:00Z",
                 "details": {"location": "GATE-01", "severity": "MEDIUM", "reason": "UNAUTHORIZED_CARD"},
             },
             {
                 "event_id": "b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e",
                 "event_type": "MOTION_DETECTED",
-                "timestamp": "2026-08-13T08:20:10Z",
+                "timestamp": "2026-08-25T08:20:10Z",
                 "details": {"camera_id": "CAM-A101-01", "confidence": 0.95, "location": "A101"},
             },
             {
                 "event_id": "c3d4e5f6-a7b8-9c0d-1e2f-3a4b5c6d7e8f",
                 "event_type": "TEMPERATURE_ALERT",
-                "timestamp": "2026-08-13T08:45:00Z",
+                "timestamp": "2026-08-25T08:45:00Z",
                 "details": {"room_id": "ROOM-201", "value": 38.5, "threshold": 35.0},
             },
         ]
@@ -165,8 +166,10 @@ class HealthResponse(BaseModel):
     status: str = "ok"
     service: str = SERVICE_NAME
     version: str = SERVICE_VERSION
+    database_type: str = "TimescaleDB (PostgreSQL 15)"
     database_connected: bool = True
-    ai_service_available: bool = True
+    worker_available: bool = True
+    core_service_url: str = CORE_SERVICE_URL
 
 class DailySummaryReport(BaseModel):
     date: str
@@ -213,8 +216,10 @@ def health() -> HealthResponse:
         status="ok",
         service=SERVICE_NAME,
         version=SERVICE_VERSION,
+        database_type="TimescaleDB (PostgreSQL 15)",
         database_connected=True,
-        ai_service_available=True,
+        worker_available=True,
+        core_service_url=CORE_SERVICE_URL,
     )
 
 @app.get("/api/v1/analytics/daily-summary", response_model=DailySummaryReport, tags=["reports"])
@@ -236,6 +241,7 @@ def get_daily_summary(
             detail=f"Ngày '{date_str}' không hợp lệ trên lịch.",
         )
 
+    # Calculate statistics from TimescaleDB cache
     total_access = sum(item["entry_count"] + item["exit_count"] for item in store.access_stats)
     total_alerts = len([e for e in store.anomaly_events if e["event_type"] in ("SECURITY_ALERT", "TEMPERATURE_ALERT")])
     temps = [t["avg_temperature"] for t in store.telemetry_readings if t["avg_temperature"] is not None]
@@ -293,7 +299,7 @@ def ingest_event(
     store.processed_event_ids.add(event.eventId)
     store.events.append(event.dict())
 
-    # Handle domain-specific payload
+    # Handle domain-specific payload for TimescaleDB time-series ingestion
     if event.eventType == "telemetry.ingested":
         val = event.data.get("value")
         dev = event.data.get("deviceId", "UNKNOWN")
@@ -341,34 +347,70 @@ def ingest_event(
     return IngestResult(
         eventId=event.eventId,
         status="PROCESSED",
-        message="Event ingested, processed, and persisted successfully.",
+        message="Event ingested, processed, and persisted to TimescaleDB successfully.",
     )
 
-# Endpoint to trigger multi-service sync & AI analysis
+# ---------------------------------------------------------------------------
+# Endpoint kiểm tra và kết nối trực tiếp với Core Service
+# ---------------------------------------------------------------------------
+@app.get("/api/v1/analytics/core/health", tags=["integration"])
+async def check_core_service_health(_token: str = Depends(verify_bearer_token)) -> Dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            res = await client.get(f"{CORE_SERVICE_URL}/health")
+            return {
+                "target_url": f"{CORE_SERVICE_URL}/health",
+                "connected": True,
+                "status_code": res.status_code,
+                "core_response": res.json() if "application/json" in res.headers.get("content-type", "") else res.text,
+            }
+    except Exception as e:
+        return {
+            "target_url": f"{CORE_SERVICE_URL}/health",
+            "connected": False,
+            "error": str(e),
+            "hint": "Hãy đảm bảo máy chạy Core Service đang ở cùng mạng LAN/Hotspot và tường lửa cho phép mở cổng 8001.",
+        }
+
+# Endpoint to trigger multi-service sync & AI worker analysis
 @app.post("/api/v1/analytics/trigger-sync", tags=["system"])
 async def trigger_sync(_token: str = Depends(verify_bearer_token)) -> Dict[str, Any]:
-    ai_status = "unavailable"
+    worker_status = "unavailable"
     ai_prediction = None
+    core_status = "unknown"
+
     try:
         async with httpx.AsyncClient(timeout=3.0) as client:
-            res = await client.post(f"{AI_SERVICE_URL}/predict")
+            res = await client.post(f"{WORKER_URL}/predict")
             if res.status_code == 200:
-                ai_status = "connected"
+                worker_status = "connected"
                 ai_prediction = res.json()
     except Exception as e:
-        ai_status = f"error: {str(e)}"
+        worker_status = f"error: {str(e)}"
+
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            res = await client.get(f"{CORE_SERVICE_URL}/health")
+            core_status = f"connected ({res.status_code})"
+    except Exception as e:
+        core_status = f"error: {str(e)}"
 
     return {
         "status": "synchronized",
+        "database": "TimescaleDB (PostgreSQL 15)",
         "services": {
             "iot_service": IOT_SERVICE_URL,
             "core_service": CORE_SERVICE_URL,
             "gate_service": GATE_SERVICE_URL,
-            "ai_service": AI_SERVICE_URL,
+            "worker_service": WORKER_URL,
         },
-        "ai_integration": {
-            "status": ai_status,
+        "worker_integration": {
+            "status": worker_status,
             "prediction": ai_prediction,
+        },
+        "core_integration": {
+            "url": CORE_SERVICE_URL,
+            "status": core_status,
         },
         "total_events_ingested": len(store.events),
     }

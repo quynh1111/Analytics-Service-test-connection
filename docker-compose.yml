@@ -1,9 +1,11 @@
 version: "3.8"
 
 services:
-  # 1. PostgreSQL Database Service
+  # -------------------------------------------------------------------------
+  # 1. TimescaleDB Time-Series Database Service
+  # -------------------------------------------------------------------------
   db:
-    image: postgres:15-alpine
+    image: timescale/timescaledb:latest-pg15
     container_name: fit4110-db-lab05
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-analytics_user}
@@ -11,25 +13,55 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-analyticsdb}
     volumes:
       - db-data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d:ro
     networks:
       - team-internal
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-analytics_user}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-analytics_user} -d ${POSTGRES_DB:-analyticsdb}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # 2. AI Vision & Camera Detection Service (Pair 07)
+  # -------------------------------------------------------------------------
+  # 2. Analytics Background Worker (Time-Series Rollups & Aggregations)
+  # -------------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["uvicorn", "worker.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "9001"]
+    container_name: fit4110-worker-lab05
+    environment:
+      - SERVICE_NAME=analytics-worker
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-analytics_user}:${POSTGRES_PASSWORD:-analyticspass}@db:5432/${POSTGRES_DB:-analyticsdb}
+      - ANALYTICS_SERVICE_URL=http://api:8000
+      - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - team-internal
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:9001/health', timeout=3).read()\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -------------------------------------------------------------------------
+  # 3. Camera Stream & AI Vision Service (Dependency số 07 - Pair 07)
+  # -------------------------------------------------------------------------
   ai-service:
     build:
       context: .
       dockerfile: Dockerfile
     command: ["uvicorn", "ai_service.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "9000"]
     container_name: fit4110-ai-lab05
-    env_file:
-      - .env
+    environment:
+      - SERVICE_NAME=ai-vision
+      - ANALYTICS_SERVICE_URL=http://api:8000
+      - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
     networks:
       - team-internal
     ports:
@@ -38,22 +70,33 @@ services:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=3).read()\" || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 3
-      start_period: 5s
+      retries: 5
 
-  # 3. Analytics Service (Central Consumer & Dashboard Provider)
+  # -------------------------------------------------------------------------
+  # 4. Analytics API Service (FastAPI - Time-Series Query, Metrics & Reports)
+  # -------------------------------------------------------------------------
   api:
     build:
       context: .
       dockerfile: Dockerfile
     command: ["uvicorn", "analytics_app.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000"]
     container_name: fit4110-api-lab05
-    env_file:
-      - .env
+    environment:
+      - ENV=${ENV:-local}
+      - SERVICE_NAME=analytics-service
+      - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-analytics_user}:${POSTGRES_PASSWORD:-analyticspass}@db:5432/${POSTGRES_DB:-analyticsdb}
+      - WORKER_URL=http://worker:9001
+      - AI_SERVICE_URL=http://ai-service:9000
+      - IOT_SERVICE_URL=http://iot-service:8001
+      - CORE_SERVICE_URL=${CORE_SERVICE_URL:-http://192.168.137.1:8001}
+      - GATE_SERVICE_URL=http://gate-service:8004
     depends_on:
       db:
         condition: service_healthy
       ai-service:
+        condition: service_healthy
+      worker:
         condition: service_healthy
     networks:
       - team-internal
@@ -64,18 +107,21 @@ services:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).read()\" || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 3
-      start_period: 5s
+      retries: 5
 
-  # 4. IoT Ingestion Service (Pair 06)
+  # -------------------------------------------------------------------------
+  # 5. IoT Ingestion Producer Service (Dependency số 06 - Pair 06)
+  # -------------------------------------------------------------------------
   iot-service:
     build:
       context: .
       dockerfile: Dockerfile
     command: ["uvicorn", "iot_service.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8001"]
     container_name: fit4110-iot-lab05
-    env_file:
-      - .env
+    environment:
+      - SERVICE_NAME=iot-ingestion
+      - ANALYTICS_SERVICE_URL=http://api:8000
+      - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
     depends_on:
       api:
         condition: service_healthy
@@ -87,18 +133,21 @@ services:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3).read()\" || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 3
-      start_period: 5s
+      retries: 5
 
-  # 5. Core Business Policy Service (Pair 08)
+  # -------------------------------------------------------------------------
+  # 6. Core Business Policy Producer Service (Dependency số 08 - Pair 08)
+  # -------------------------------------------------------------------------
   core-service:
     build:
       context: .
       dockerfile: Dockerfile
     command: ["uvicorn", "core_service.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8003"]
     container_name: fit4110-core-lab05
-    env_file:
-      - .env
+    environment:
+      - SERVICE_NAME=core-business
+      - ANALYTICS_SERVICE_URL=http://api:8000
+      - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
     depends_on:
       api:
         condition: service_healthy
@@ -110,18 +159,21 @@ services:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=3).read()\" || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 3
-      start_period: 5s
+      retries: 5
 
-  # 6. Access Gate Service (Pair 09)
+  # -------------------------------------------------------------------------
+  # 7. Access Gate Control Producer Service (Dependency số 09 - Pair 09)
+  # -------------------------------------------------------------------------
   gate-service:
     build:
       context: .
       dockerfile: Dockerfile
     command: ["uvicorn", "gate_service.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8004"]
     container_name: fit4110-gate-lab05
-    env_file:
-      - .env
+    environment:
+      - SERVICE_NAME=access-gate
+      - ANALYTICS_SERVICE_URL=http://api:8000
+      - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
     depends_on:
       api:
         condition: service_healthy
@@ -133,8 +185,7 @@ services:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=3).read()\" || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 3
-      start_period: 5s
+      retries: 5
 
 networks:
   team-internal:
@@ -144,3 +195,4 @@ networks:
 
 volumes:
   db-data:
+    driver: local
