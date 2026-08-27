@@ -25,7 +25,28 @@ services:
       retries: 5
 
   # -------------------------------------------------------------------------
-  # 2. Analytics Background Worker (Time-Series Rollups & Aggregations)
+  # 2. RabbitMQ Message Broker (AMQP 5672 & Management UI 15672)
+  # -------------------------------------------------------------------------
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: fit4110-rabbitmq-lab05
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    networks:
+      - team-internal
+      - class-net
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -------------------------------------------------------------------------
+  # 3. Analytics Background Worker & Queue Consumer
   # -------------------------------------------------------------------------
   worker:
     build:
@@ -36,10 +57,13 @@ services:
     environment:
       - SERVICE_NAME=analytics-worker
       - DATABASE_URL=postgresql://${POSTGRES_USER:-analytics_user}:${POSTGRES_PASSWORD:-analyticspass}@db:5432/${POSTGRES_DB:-analyticsdb}
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - ANALYTICS_SERVICE_URL=http://api:8000
       - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
     depends_on:
       db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     networks:
       - team-internal
@@ -50,7 +74,7 @@ services:
       retries: 5
 
   # -------------------------------------------------------------------------
-  # 3. Camera Stream & AI Vision Service (Dependency số 07 - Pair 07)
+  # 4. Camera Stream & AI Vision Service (Internal Pair 07 Fallback)
   # -------------------------------------------------------------------------
   ai-service:
     build:
@@ -73,7 +97,7 @@ services:
       retries: 5
 
   # -------------------------------------------------------------------------
-  # 4. Analytics API Service (FastAPI - Time-Series Query, Metrics & Reports)
+  # 5. Analytics API Service & Live Dashboard (Port 8000)
   # -------------------------------------------------------------------------
   api:
     build:
@@ -86,13 +110,20 @@ services:
       - SERVICE_NAME=analytics-service
       - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
       - DATABASE_URL=postgresql://${POSTGRES_USER:-analytics_user}:${POSTGRES_PASSWORD:-analyticspass}@db:5432/${POSTGRES_DB:-analyticsdb}
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
       - WORKER_URL=http://worker:9001
-      - AI_SERVICE_URL=http://ai-service:9000
-      - IOT_SERVICE_URL=http://iot-service:8001
-      - CORE_SERVICE_URL=${CORE_SERVICE_URL:-http://192.168.137.1:8001}
-      - GATE_SERVICE_URL=http://gate-service:8004
+      - CORE_SERVICE_URL=${CORE_SERVICE_URL:-http://192.168.1.61:8001}
+      - AI_SERVICE_URL=${AI_SERVICE_URL:-http://192.168.1.21:8001}
+      - GATE_SERVICE_URL=${GATE_SERVICE_URL:-http://192.168.1.31:8000}
+      - IOT_SERVICE_URL=${IOT_SERVICE_URL:-http://192.168.1.11:8000}
+      - INTERNAL_CORE_URL=http://core-service:8003
+      - INTERNAL_AI_URL=http://ai-service:9000
+      - INTERNAL_GATE_URL=http://gate-service:8004
+      - INTERNAL_IOT_URL=http://iot-service:8001
     depends_on:
       db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       ai-service:
         condition: service_healthy
@@ -110,7 +141,7 @@ services:
       retries: 5
 
   # -------------------------------------------------------------------------
-  # 5. IoT Ingestion Producer Service (Dependency số 06 - Pair 06)
+  # 6. IoT Ingestion Producer Service (Internal Pair 06 Fallback)
   # -------------------------------------------------------------------------
   iot-service:
     build:
@@ -136,7 +167,7 @@ services:
       retries: 5
 
   # -------------------------------------------------------------------------
-  # 6. Core Business Policy Producer Service (Dependency số 08 - Pair 08)
+  # 7. Core Business Policy Producer Service (Internal Pair 08 Fallback)
   # -------------------------------------------------------------------------
   core-service:
     build:
@@ -162,7 +193,7 @@ services:
       retries: 5
 
   # -------------------------------------------------------------------------
-  # 7. Access Gate Control Producer Service (Dependency số 09 - Pair 09)
+  # 8. Access Gate Control Producer Service (Internal Pair 09 Fallback)
   # -------------------------------------------------------------------------
   gate-service:
     build:
