@@ -1,86 +1,149 @@
-# HƯỚNG DẪN CHẠY VÀ VẬN HÀNH TOÀN BỘ HỆ SINH THÁI DỊCH VỤ DOCKER COMPOSE (LAB 05)
+# HƯỚNG DẪN CHẠY VÀ VẬN HÀNH TOÀN BỘ HỆ SINH THÁI ANALYTICS SERVICE (LAB 05)
 ## Học phần: FIT4110 – Dịch vụ kết nối và Công nghệ nền tảng
-### Nhóm: Analytics Service (`team-analytics` / Quỳnh Đinh Trọng)
-
-Tài liệu này hướng dẫn chi tiết cách khởi động, vận hành và kiểm thử tự động toàn bộ hệ sinh thái **5 Microservices + Cơ sở dữ liệu PostgreSQL** của Smart Campus dựa trên hợp đồng [`event-contract-template.md`](file:///d:/daihoc/DichVuKetNoiVaCongNgheNenTang/FIT4110_lab05_docker_compose/contracts/event-contract-template.md).
-
----
-
-## 1. Danh sách các dịch vụ trong Docker Compose Stack
-
-| Container Name | Service | Cổng | Vai trò |
-|---|---|:---:|---|
-| **`fit4110-api-lab05`** | **Analytics Service** | `8000` | Consumer trung tâm, lưu DB, cung cấp API Dashboard (`/daily-summary`, `/metrics/...`). |
-| **`fit4110-iot-lab05`** | **IoT Ingestion (Pair 06)** | `8001` | Đo cảm biến, phát sinh `telemetry.ingested` và `device.status.changed`. |
-| **`fit4110-ai-lab05`** | **AI Vision (Pair 07)** | `9000` | Phân tích ảnh `/predict`, `/detect`, phát sinh `camera.motion.detected`. |
-| **`fit4110-core-lab05`** | **Core Business (Pair 08)** | `8003` | Đánh giá policy `/policies/evaluate`, phát sinh `business.alert.created`. |
-| **`fit4110-gate-lab05`** | **Access Gate (Pair 09)** | `8004` | Xác thực thẻ `/gates/verify`, phát sinh `access.log.created`, `access.denied`. |
-| **`fit4110-db-lab05`** | **PostgreSQL Database** | `5432` | Lưu trữ dữ liệu chuỗi thời gian bền vững với Named Volume `db-data`. |
+### Đề tài: Smart Campus Operations Platform – Analytics Service (`team-analytics`)
+### Nhóm thực hiện: Quỳnh Đinh Trọng (Analytics Team)
+### GitHub Repository: [https://github.com/quynh1111/Analytics-Service-test-connection.git](https://github.com/quynh1111/Analytics-Service-test-connection.git)
 
 ---
 
-## 2. Các bước chạy nhanh (3 bước)
+Tài liệu này hướng dẫn chi tiết các bạn trong nhóm hoặc đồng nghiệp cách clone mã nguồn từ GitHub về máy và khởi động toàn bộ hệ sinh thái **Analytics Service, TimescaleDB, MQTT Broker, RabbitMQ, Background Worker và Live Web Dashboard** chỉ trong 3 bước đơn giản.
 
-### Bước 1: Chuẩn bị file cấu hình môi trường
+---
+
+## 1. Yêu cầu môi trường (Prerequisites)
+
+Máy tính của bạn cần cài đặt sẵn:
+- **Docker Desktop** (Đang bật và chạy bình thường).
+- **Git** (để clone mã nguồn).
+- **Node.js & npm** *(Tùy chọn: chỉ cần nếu muốn chạy kiểm thử tự động Newman)*.
+
+---
+
+## 2. Hướng dẫn khởi động nhanh (Quickstart trong 3 bước)
+
+### 📥 Bước 1: Clone Repository về máy
+Mở Terminal / PowerShell / Git Bash và chạy:
 ```bash
+git clone https://github.com/quynh1111/Analytics-Service-test-connection.git
+cd Analytics-Service-test-connection
+```
+
+---
+
+### ⚙️ Bước 2: Tạo file cấu hình môi trường `.env`
+Sao chép cấu hình mẫu từ `.env.example`:
+```bash
+# Trên Windows PowerShell:
+Copy-Item .env.example .env
+
+# Trên Windows Command Prompt (CMD):
+copy .env.example .env
+
+# Trên Linux / macOS / Git Bash:
 cp .env.example .env
 ```
 
-### Bước 2: Khởi động toàn bộ stack với Docker Compose
+---
+
+### 🚀 Bước 3: Khởi động toàn bộ 9 Containers bằng Docker Compose
 ```bash
 docker compose up -d --build
 ```
-> **Giải thích:** Docker Compose sẽ build image, khởi tạo mạng nội bộ `team-internal` và mạng kết nối `class-net`, khởi động DB và AI service trước (`condition: service_healthy`), sau đó khởi động Analytics Service và các Producer services.
 
-### Bước 3: Kiểm tra trạng thái các container
+> 💡 **Cơ chế hoạt động:** Docker Compose sẽ tự động:
+> 1. Kéo và khởi động **TimescaleDB** (PostgreSQL 15), **Mosquitto MQTT Broker** (Cổng 1883), và **RabbitMQ** (Cổng 5672/15672).
+> 2. Build Docker images cho **Analytics API**, **Background Worker** và 4 Producer fallbacks.
+> 3. Tự động liên kết mạng nội bộ `team-internal` và mạng kết nối lớp `class-net`.
+> 4. Chạy các kiểm tra `healthcheck` đảm bảo toàn bộ hệ thống ở trạng thái `Healthy`.
+
+---
+
+## 3. Danh sách các địa chỉ truy cập & Giao diện
+
+Sau khi chạy xong lệnh ở Bước 3, bạn mở trình duyệt truy cập:
+
+| Giao diện / Dịch vụ | Địa chỉ URL | Mô tả chức năng |
+|---|---|---|
+| 📊 **Live Web Operations Dashboard** | **`http://localhost:8000/`** | Giao diện điều hành trực quan: Giám sát nhiệt độ, lưu lượng quẹt thẻ, cảnh báo an ninh và nút bấm test nhanh. |
+| 🔌 **Interactive API Docs (Swagger UI)** | **`http://localhost:8000/docs`** | Thử nghiệm trực tiếp các REST API của Analytics Service. |
+| 📡 **MQTT Message Broker** | **`localhost:1883`** | Cổng nhận sự kiện MQTT từ 4 nhóm trong lớp. |
+| 📬 **RabbitMQ Management Dashboard** | **`http://localhost:15672`** | User: **`guest`** / Pass: **`guest`**<br>Xem hàng đợi tin nhắn AMQP. |
+| 🗄️ **TimescaleDB Database** | **`localhost:5432`** | User: `analytics_user`<br>Pass: `analyticspass`<br>Database: `analyticsdb` |
+
+---
+
+## 4. Danh sách 9 Containers trong hệ sinh thái
+
+| Container Name | Service | Cổng Host | Vai trò |
+|---|---|:---:|---|
+| **`fit4110-api-lab05`** | **`api`** | `8000` | Analytics API & Live Web Dashboard. |
+| **`fit4110-mqtt-lab05`** | **`mqtt-broker`** | `1883` | Eclipse Mosquitto MQTT Broker cho toàn lớp đẩy dữ liệu. |
+| **`fit4110-rabbitmq-lab05`** | **`rabbitmq`** | `5672`, `15672` | RabbitMQ AMQP Message Broker & Management UI. |
+| **`fit4110-worker-lab05`** | **`worker`** | *Nội bộ* | Lắng nghe cả 4 MQTT Topics & 4 RabbitMQ Queues ➔ Ghi vào TimescaleDB. |
+| **`fit4110-db-lab05`** | **`db`** | `5432` | TimescaleDB lưu trữ chuỗi thời gian bền vững (`db-data`). |
+| **`fit4110-ai-lab05`** | **`ai-service`** | `9000` | Nhóm 2 - Camera Stream & AI Vision (Mock/Fallback). |
+| **`fit4110-iot-lab05`** | **`iot-service`** | `8001` | Nhóm 1 - IoT Ingestion (Mock/Fallback). |
+| **`fit4110-core-lab05`** | **`core-service`** | `8003` | Nhóm 6 - Core Business (Mock/Fallback). |
+| **`fit4110-gate-lab05`** | **`gate-service`** | `8004` | Nhóm 3 - Access Gate (Mock/Fallback). |
+
+---
+
+## 5. Hướng dẫn các nhóm trong lớp đẩy dữ liệu vào máy bạn
+
+### Cách 1: Bắn qua MQTT (Khuyên dùng - Cổng 1883)
+Các nhóm kết nối tới: **`mqtt://<IP_MÁY_BẠN>:1883`** (Anonymous, không cần password):
+- **Nhóm 1 (IoT Ingestion):** Publish vào Topic **`iot.telemetry`**
+- **Nhóm 2 (Camera Stream & AI):** Publish vào Topic **`camera.events`**
+- **Nhóm 6 (Core Business):** Publish vào Topic **`business.events`**
+- **Nhóm 3 (Access Gate):** Publish vào Topic **`access.events`**
+
+### Cách 2: Bắn qua REST API trực tiếp
+- **URL:** `POST http://<IP_MÁY_BẠN>:8000/api/v1/analytics/events/ingest`
+- **Header:** `Authorization: Bearer local-dev-token`
+- **Header:** `Content-Type: application/json`
+
+---
+
+## 6. Kiểm tra sức khỏe & Chạy kiểm thử tự động Newman
+
+### 6.1. Kiểm tra trạng thái các Container:
 ```bash
 docker compose ps
 ```
-> **Kết quả mong đợi:** Tất cả 6 containers đều ở trạng thái `Up (healthy)`.
+> **Kết quả mong đợi:** Tất cả 9 containers đều ở trạng thái `Up (healthy)`.
 
----
-
-## 3. Kiểm tra Healthcheck từng service
-
+### 6.2. Chẩn đoán kết nối mạng LAN tới 4 nhóm:
 ```bash
-# 1. Analytics Service
-curl http://localhost:8000/health
-
-# 2. IoT Ingestion Service (Pair 06)
-curl http://localhost:8001/health
-
-# 3. AI Vision Service (Pair 07)
-curl http://localhost:9000/health
-
-# 4. Core Business Service (Pair 08)
-curl http://localhost:8003/health
-
-# 5. Access Gate Service (Pair 09)
-curl http://localhost:8004/health
-
-# 6. Database PostgreSQL
-docker exec fit4110-db-lab05 pg_isready -U analytics_user
+curl -H "Authorization: Bearer local-dev-token" http://localhost:8000/api/v1/analytics/integration/status
 ```
 
----
-
-## 4. Chạy kiểm thử tự động toàn diện với Newman
-
-Chạy bộ test suite kiểm tra toàn bộ luồng tích hợp giữa 5 service:
+### 6.3. Chạy toàn bộ bộ test tự động Newman:
 ```bash
+# 1. Cài đặt các gói kiểm thử (chỉ cần chạy lần đầu)
+npm install
+
+# 2. Thực thi bộ test tự động
 npm run test:compose
 ```
-> Báo cáo HTML và XML sẽ được xuất vào thư mục `reports/`:
-> - `reports/newman-lab05-compose.html`
-> - `reports/newman-lab05-compose.xml`
+> **Kết quả mong đợi:** **44 / 44 Assertions đạt 100% PASS** trong ~5s! Báo cáo HTML được lưu tại `reports/newman-lab05-compose.html`.
 
 ---
 
-## 5. Dừng hệ thống khi không sử dụng
+## 7. Các lệnh quản trị hữu ích
+
 ```bash
+# Xem log trực tiếp của Worker (theo dõi nhận tin nhắn MQTT)
+docker compose logs -f worker
+
+# Xem log của Analytics API & Dashboard
+docker compose logs -f api
+
+# Xem log của MQTT Broker
+docker compose logs -f mqtt-broker
+
+# Dừng toàn bộ hệ thống
 docker compose down
+
+# Dừng và xóa sạch toàn bộ dữ liệu trong Database để làm mới
+docker compose down -v
 ```
-> Để xóa sạch cả dữ liệu database trong volume:
-> ```bash
-> docker compose down -v
-> ```

@@ -62,13 +62,21 @@ async def run_aggregation() -> AggregateResult:
 
 @app.on_event("startup")
 async def on_startup():
-    # Khởi động Queue Listener bất đồng bộ
+    # 1. Khởi động RabbitMQ Queue Listener bất đồng bộ
     try:
         from worker.queue_consumer import start_queue_listener
         asyncio.create_task(start_queue_listener())
-        print("🚀 [Worker Startup] Đã khởi tạo tiến trình Queue Listener.")
+        print("🚀 [Worker Startup] Đã khởi tạo tiến trình RabbitMQ Queue Listener.")
     except Exception as e:
         print(f"⚠️ [Worker Startup] Không thể nạp queue listener: {e}")
+
+    # 2. Khởi động HiveMQ Cloud MQTT Subscriber (Team Gate & Cloud Stream)
+    try:
+        from worker.mqtt_subscriber import launch_mqtt_thread
+        launch_mqtt_thread()
+        print("🚀 [Worker Startup] Đã khởi tạo tiến trình HiveMQ Cloud MQTT Subscriber.")
+    except Exception as e:
+        print(f"⚠️ [Worker Startup] Không thể nạp MQTT subscriber: {e}")
 
 if __name__ == "__main__":
     import uvicorn

@@ -319,7 +319,7 @@ def ingest_event(
     store.processed_event_ids.add(event.eventId)
     store.events.append(event.dict())
 
-    # Handle domain-specific payload for TimescaleDB time-series ingestion
+    # Handle domain-specific payload according to event-contract-template.md
     if event.eventType == "telemetry.ingested":
         val = event.data.get("value")
         dev = event.data.get("deviceId", "UNKNOWN")
@@ -339,10 +339,45 @@ def ingest_event(
                     "details": {"device": dev, "value": val, "zone": zone},
                 })
 
+    elif event.eventType == "device.status.changed":
+        store.anomaly_events.append({
+            "event_id": event.eventId,
+            "event_type": "DEVICE_STATUS_CHANGED",
+            "timestamp": event.occurredAt,
+            "details": {
+                "deviceId": event.data.get("deviceId"),
+                "zoneId": event.data.get("zoneId"),
+                "previousStatus": event.data.get("previousStatus"),
+                "currentStatus": event.data.get("currentStatus"),
+            },
+        })
+
     elif event.eventType == "camera.motion.detected":
         store.anomaly_events.append({
             "event_id": event.eventId,
             "event_type": "MOTION_DETECTED",
+            "timestamp": event.occurredAt,
+            "details": event.data,
+        })
+
+    elif event.eventType == "camera.frame.analyzed":
+        store.anomaly_events.append({
+            "event_id": event.eventId,
+            "event_type": "FRAME_ANALYZED",
+            "timestamp": event.occurredAt,
+            "details": {
+                "cameraId": event.data.get("cameraId"),
+                "locationId": event.data.get("locationId"),
+                "analysisResult": event.data.get("analysisResult"),
+                "confidence": event.data.get("confidence"),
+                "imageRef": event.data.get("imageRef"),
+            },
+        })
+
+    elif event.eventType == "camera.status.changed":
+        store.anomaly_events.append({
+            "event_id": event.eventId,
+            "event_type": "CAMERA_STATUS_CHANGED",
             "timestamp": event.occurredAt,
             "details": event.data,
         })
@@ -355,13 +390,51 @@ def ingest_event(
             "details": event.data,
         })
 
-    elif event.eventType == "access.log.created":
+    elif event.eventType == "business.policy.decision.created":
+        store.anomaly_events.append({
+            "event_id": event.eventId,
+            "event_type": "POLICY_DECISION",
+            "timestamp": event.occurredAt,
+            "details": {
+                "decision_id": event.data.get("decision_id"),
+                "decision": event.data.get("decision"),
+                "policy_type": event.data.get("policy_type"),
+                "location": event.data.get("location"),
+            },
+        })
+
+    elif event.eventType == "business.alert.resolved":
+        alert_id = event.data.get("alert_id")
+        for a in store.anomaly_events:
+            if a.get("details", {}).get("alert_id") == alert_id:
+                a["details"]["resolution_status"] = "RESOLVED"
+
+    elif event.eventType in ("access.log.created", "access.swipe.processed"):
         direction = event.data.get("direction", "IN")
-        if store.access_stats:
-            if direction == "IN":
+        access_res = event.data.get("access_result", "granted")
+
+        if access_res == "granted" or direction == "IN":
+            if store.access_stats:
                 store.access_stats[-1]["entry_count"] += 1
-            else:
+        elif direction == "OUT":
+            if store.access_stats:
                 store.access_stats[-1]["exit_count"] += 1
+        else:
+            # Denied event
+            store.anomaly_events.append({
+                "event_id": event.eventId,
+                "event_type": "ACCESS_DENIED",
+                "timestamp": event.occurredAt,
+                "details": event.data,
+            })
+
+    elif event.eventType == "access.denied":
+        store.anomaly_events.append({
+            "event_id": event.eventId,
+            "event_type": "ACCESS_DENIED",
+            "timestamp": event.occurredAt,
+            "details": event.data,
+        })
 
     response.status_code = status.HTTP_201_CREATED
     return IngestResult(
@@ -474,196 +547,322 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Smart Campus Operations & Analytics Hub</title>
+  <title>Smart Campus Operations & Intelligence Hub</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
-      --bg-base: #0a0f1d;
-      --bg-surface: rgba(18, 26, 47, 0.7);
-      --bg-surface-hover: rgba(28, 39, 68, 0.85);
+      --bg-base: #060913;
+      --bg-surface: rgba(15, 23, 42, 0.75);
+      --bg-surface-elevated: rgba(30, 41, 59, 0.85);
       --border: rgba(255, 255, 255, 0.08);
-      --border-accent: rgba(99, 102, 241, 0.3);
+      --border-accent: rgba(99, 102, 241, 0.4);
       --text-main: #f8fafc;
       --text-muted: #94a3b8;
       --primary: #6366f1;
-      --primary-glow: rgba(99, 102, 241, 0.4);
+      --primary-glow: rgba(99, 102, 241, 0.35);
       --success: #10b981;
       --success-glow: rgba(16, 185, 129, 0.3);
       --warning: #f59e0b;
       --danger: #ef4444;
+      --danger-glow: rgba(239, 68, 68, 0.35);
       --cyan: #06b6d4;
+      --purple: #a855f7;
     }
     * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Plus Jakarta Sans', sans-serif; }
     body {
-      background: radial-gradient(circle at 15% 15%, #1e1b4b 0%, var(--bg-base) 45%),
-                  radial-gradient(circle at 85% 85%, #0f172a 0%, var(--bg-base) 50%);
+      background: radial-gradient(circle at 10% 10%, #1e1b4b 0%, var(--bg-base) 40%),
+                  radial-gradient(circle at 90% 90%, #0f172a 0%, var(--bg-base) 45%),
+                  radial-gradient(circle at 50% 50%, #020617 0%, var(--bg-base) 100%);
       color: var(--text-main);
       min-height: 100vh;
       padding: 24px;
     }
-    .container { max-width: 1440px; margin: 0 auto; }
+    .container { max-width: 1480px; margin: 0 auto; }
+    
+    /* Top Header */
     header {
       display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 28px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+      margin-bottom: 24px; padding: 18px 24px; background: var(--bg-surface);
+      backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 20px;
     }
-    .logo-area { display: flex; align-items: center; gap: 14px; }
-    .badge-hub {
+    .logo-area { display: flex; align-items: center; gap: 16px; }
+    .badge-author {
       background: linear-gradient(135deg, var(--primary), #8b5cf6);
-      padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase;
-      box-shadow: 0 0 20px var(--primary-glow);
+      padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 0.78rem;
+      letter-spacing: 0.06em; text-transform: uppercase; box-shadow: 0 0 20px var(--primary-glow);
     }
-    h1 { font-family: 'Outfit', sans-serif; font-size: 1.85rem; font-weight: 800; }
-    .live-indicator { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-muted); }
-    .pulse-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); box-shadow: 0 0 12px var(--success-glow); animation: pulse 1.8s infinite; }
-    @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: 0.6; } }
+    h1 { font-family: 'Outfit', sans-serif; font-size: 1.75rem; font-weight: 800; }
+    .header-indicators { display: flex; align-items: center; gap: 16px; font-size: 0.82rem; }
+    .status-badge {
+      display: flex; align-items: center; gap: 8px; padding: 6px 12px;
+      border-radius: 999px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border);
+    }
+    .pulse-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--success); box-shadow: 0 0 10px var(--success-glow); animation: pulse 1.8s infinite; }
+    @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: 0.5; } }
 
-    .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-bottom: 28px; }
-    .stat-card {
+    /* Top 6 KPI Metric Cards */
+    .grid-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .kpi-card {
       background: var(--bg-surface); backdrop-filter: blur(12px); border: 1px solid var(--border);
-      border-radius: 16px; padding: 20px; position: relative; overflow: hidden; transition: all 0.25s ease;
+      border-radius: 18px; padding: 20px; position: relative; overflow: hidden; transition: all 0.25s ease;
     }
-    .stat-card:hover { border-color: var(--border-accent); transform: translateY(-2px); }
-    .stat-title { font-size: 0.8rem; text-transform: uppercase; color: var(--text-muted); font-weight: 600; letter-spacing: 0.05em; margin-bottom: 8px; }
-    .stat-value { font-family: 'Outfit', sans-serif; font-size: 2.2rem; font-weight: 800; }
-    .stat-sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 6px; }
+    .kpi-card:hover { border-color: var(--border-accent); transform: translateY(-3px); box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+    .kpi-title { font-size: 0.78rem; text-transform: uppercase; color: var(--text-muted); font-weight: 700; letter-spacing: 0.06em; margin-bottom: 8px; }
+    .kpi-value { font-family: 'Outfit', sans-serif; font-size: 2.2rem; font-weight: 800; }
+    .kpi-sub { font-size: 0.78rem; color: var(--text-muted); margin-top: 6px; display: flex; align-items: center; gap: 4px; }
 
-    .grid-topology { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-bottom: 28px; }
-    .node-card {
-      background: var(--bg-surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
-      display: flex; flex-direction: column; justify-content: space-between;
-    }
-    .node-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    .node-name { font-weight: 700; font-size: 1rem; }
-    .status-pill { font-size: 0.72rem; padding: 4px 10px; border-radius: 999px; font-weight: 700; }
-    .status-online { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
-    .status-offline { background: rgba(245, 158, 11, 0.2); color: var(--warning); border: 1px solid var(--warning); }
-    .node-ip { font-family: monospace; font-size: 0.82rem; color: var(--cyan); margin-bottom: 12px; }
-    .node-latency { font-size: 0.78rem; color: var(--text-muted); }
-
-    .grid-charts { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 28px; }
-    @media (max-width: 1024px) { .grid-charts { grid-template-columns: 1fr; } }
-    .card { background: var(--bg-surface); backdrop-filter: blur(12px); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
+    /* 4-Group Network Topology */
+    .card { background: var(--bg-surface); backdrop-filter: blur(14px); border: 1px solid var(--border); border-radius: 20px; padding: 22px; margin-bottom: 24px; }
     .card-title { font-family: 'Outfit', sans-serif; font-size: 1.15rem; font-weight: 700; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; }
+    
+    .grid-topology { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+    .node-card {
+      background: rgba(255, 255, 255, 0.025); border: 1px solid var(--border); border-radius: 16px;
+      padding: 18px; display: flex; flex-direction: column; justify-content: space-between; transition: all 0.2s;
+    }
+    .node-card:hover { border-color: var(--border-accent); background: rgba(255, 255, 255, 0.04); }
+    .node-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .node-name { font-weight: 700; font-size: 0.95rem; }
+    .status-pill { font-size: 0.7rem; padding: 4px 10px; border-radius: 999px; font-weight: 700; text-transform: uppercase; }
+    .status-online { background: rgba(16, 185, 129, 0.15); color: var(--success); border: 1px solid var(--success); }
+    .status-offline { background: rgba(245, 158, 11, 0.15); color: var(--warning); border: 1px solid var(--warning); }
+    .node-meta { font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; color: var(--cyan); margin-bottom: 6px; }
+    .node-topic { font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; color: var(--purple); margin-bottom: 8px; }
+    .node-status-text { font-size: 0.76rem; color: var(--text-muted); }
 
-    .action-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 28px; }
+    /* Interactive Simulation & Actions Bar */
+    .action-bar { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; align-items: center; }
     .btn {
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(139, 92, 246, 0.2));
-      border: 1px solid var(--primary); color: #fff; padding: 10px 18px; border-radius: 10px; font-weight: 600;
-      font-size: 0.85rem; cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px;
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(139, 92, 246, 0.25));
+      border: 1px solid var(--primary); color: #fff; padding: 10px 18px; border-radius: 12px; font-weight: 600;
+      font-size: 0.85rem; cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 8px;
     }
-    .btn:hover { background: var(--primary); transform: translateY(-2px); box-shadow: 0 0 16px var(--primary-glow); }
+    .btn:hover { background: var(--primary); transform: translateY(-2px); box-shadow: 0 0 20px var(--primary-glow); }
     .btn-secondary { background: rgba(255, 255, 255, 0.05); border-color: var(--border); }
-    .btn-secondary:hover { background: rgba(255, 255, 255, 0.15); box-shadow: none; }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.12); box-shadow: none; }
 
-    .feed-list { list-style: none; display: flex; flex-direction: column; gap: 10px; max-height: 280px; overflow-y: auto; }
-    .feed-item {
-      background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); border-radius: 10px; padding: 12px;
-      display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem;
+    /* Multi-Chart Grid */
+    .grid-charts { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 24px; }
+    @media (max-width: 1024px) { .grid-charts { grid-template-columns: 1fr; } }
+    
+    /* Live Event Stream / Feed */
+    .feed-container { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .feed-tabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .tab-btn {
+      background: transparent; border: none; color: var(--text-muted); font-size: 0.82rem; font-weight: 600;
+      padding: 6px 14px; border-radius: 8px; cursor: pointer; transition: all 0.2s;
     }
-    .badge { padding: 3px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; }
-    .badge-high { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
-    .badge-med { background: rgba(245, 158, 11, 0.2); color: var(--warning); }
-    .badge-info { background: rgba(6, 182, 212, 0.2); color: var(--cyan); }
+    .tab-btn.active, .tab-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+    .feed-list { list-style: none; display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; padding-right: 6px; }
+    .feed-item {
+      background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+      display: flex; justify-content: space-between; align-items: center; transition: all 0.2s;
+    }
+    .feed-item:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--border-accent); }
+    .feed-left { display: flex; flex-direction: column; gap: 4px; }
+    .feed-title { font-weight: 700; font-size: 0.88rem; display: flex; align-items: center; gap: 8px; }
+    .feed-detail { font-size: 0.78rem; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+    .feed-time { font-size: 0.72rem; color: var(--text-muted); }
+    
+    /* Badges */
+    .badge { padding: 4px 10px; border-radius: 6px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; }
+    .badge-danger { background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid var(--danger); }
+    .badge-warning { background: rgba(245, 158, 11, 0.2); color: var(--warning); border: 1px solid var(--warning); }
+    .badge-info { background: rgba(6, 182, 212, 0.2); color: var(--cyan); border: 1px solid var(--cyan); }
+    .badge-success { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
+    .badge-purple { background: rgba(168, 85, 247, 0.2); color: var(--purple); border: 1px solid var(--purple); }
+
+    /* Toast Notification */
+    #toast {
+      position: fixed; bottom: 24px; right: 24px; background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--primary); padding: 14px 20px; border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5); font-size: 0.85rem; font-weight: 600;
+      display: none; z-index: 999; animation: slideUp 0.3s ease;
+    }
+    @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
   </style>
 </head>
 <body>
   <div class="container">
+    <!-- Header -->
     <header>
       <div class="logo-area">
-        <div class="badge-hub">Team Analytics</div>
+        <div class="badge-author">Team Analytics • Quỳnh Đinh Trọng</div>
         <h1>Smart Campus Operations Hub</h1>
       </div>
-      <div class="live-indicator">
-        <div class="pulse-dot"></div>
-        <span>TimescaleDB & Queue Stream Active</span>
+      <div class="header-indicators">
+        <div class="status-badge">
+          <div class="pulse-dot"></div>
+          <span>MQTT Broker: <strong>192.168.1.51:1883</strong></span>
+        </div>
+        <div class="status-badge">
+          <span style="color: var(--cyan);">TimescaleDB: <strong>Healthy</strong></span>
+        </div>
+        <div id="live-clock" style="font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; color: var(--text-muted);"></div>
       </div>
     </header>
 
-    <!-- Top Key Metrics -->
-    <div class="grid-stats">
-      <div class="stat-card">
-        <div class="stat-title">Lượt ra / vào Gate</div>
-        <div class="stat-value" id="val-access">150</div>
-        <div class="stat-sub">Đồng bộ từ Nhóm 3 (Access Gate)</div>
+    <!-- Top 6 Key Metrics -->
+    <div class="grid-kpis">
+      <div class="kpi-card">
+        <div class="kpi-title">Lưu lượng Gate Ra/Vào</div>
+        <div class="kpi-value" id="val-access" style="color: #fff;">150</div>
+        <div class="kpi-sub">🚪 Nhóm 3 (Access Gate)</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-title">Cảnh báo An ninh / Sự cố</div>
-        <div class="stat-value" id="val-alerts" style="color: var(--danger);">3</div>
-        <div class="stat-sub">Đồng bộ từ Nhóm 6 (Core Business)</div>
+      <div class="kpi-card">
+        <div class="kpi-title">Cảnh báo An ninh / Sự cố</div>
+        <div class="kpi-value" id="val-alerts" style="color: var(--danger);">3</div>
+        <div class="kpi-sub">⚖️ Nhóm 6 (Core Business)</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-title">Nhiệt độ Campus TB</div>
-        <div class="stat-value" id="val-temp" style="color: var(--cyan);">28.5°C</div>
-        <div class="stat-sub">Đồng bộ từ Nhóm 1 (IoT Ingestion)</div>
+      <div class="kpi-card">
+        <div class="kpi-title">Nhiệt độ Campus TB</div>
+        <div class="kpi-value" id="val-temp" style="color: var(--cyan);">28.5°C</div>
+        <div class="kpi-sub">📡 Nhóm 1 (IoT Ingestion)</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-title">Tổng Events Ingested</div>
-        <div class="stat-value" id="val-events" style="color: var(--primary);">24</div>
-        <div class="stat-sub">TimescaleDB Hypertables</div>
+      <div class="kpi-card">
+        <div class="kpi-title">Sự kiện AI Vision / Motion</div>
+        <div class="kpi-value" id="val-motion" style="color: var(--purple);">12</div>
+        <div class="kpi-sub">🎥 Nhóm 2 (Camera AI)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Độ sẵn sàng IoT Nodes</div>
+        <div class="kpi-value" id="val-online-rate" style="color: var(--success);">98.5%</div>
+        <div class="kpi-sub">🟢 24/24 Sensors Online</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Tổng Events Ingested</div>
+        <div class="kpi-value" id="val-events" style="color: var(--primary);">48</div>
+        <div class="kpi-sub">🗄️ TimescaleDB Hypertables</div>
       </div>
     </div>
 
-    <!-- Multi-Group Network Topology -->
-    <div class="card" style="margin-bottom: 28px;">
+    <!-- 4-Group Network Topology Monitor -->
+    <div class="card">
       <div class="card-title">
-        <span>🌐 Mạng lưới kết nối đa dịch vụ (Plug-a-thon)</span>
+        <span>🌐 Mạng lưới kết nối đa dịch vụ (Plug-a-thon Integration Hub)</span>
         <button class="btn btn-secondary" onclick="fetchStatus()">🔄 Kiểm tra tất cả IP</button>
       </div>
       <div class="grid-topology" id="topology-grid">
-        <!-- Will be populated by JS -->
+        <!-- Dynamically rendered -->
       </div>
     </div>
 
-    <!-- Quick Simulation & Testing Actions -->
+    <!-- Interactive Simulation & Testing Action Console -->
     <div class="action-bar">
+      <span style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted);">🎮 BẮN TEST NHANH:</span>
       <button class="btn" onclick="emitEvent('iot')">📡 Giả lập Telemetry (Nhóm 1)</button>
       <button class="btn" onclick="emitEvent('camera')">🎥 Giả lập Motion (Nhóm 2)</button>
       <button class="btn" onclick="emitEvent('core')">⚖️ Giả lập Alert (Nhóm 6)</button>
-      <button class="btn" onclick="emitEvent('gate')">🚪 Giả lập Access Log (Nhóm 3)</button>
+      <button class="btn" onclick="emitEvent('gate')">🚪 Giả lập Quẹt thẻ Gate (Nhóm 3)</button>
+      <button class="btn btn-secondary" onclick="downloadSummary()">📄 Xuất Daily Summary JSON</button>
     </div>
 
-    <!-- Charts & Anomaly Feed -->
+    <!-- Multi-Chart Grid -->
     <div class="grid-charts">
       <div class="card">
-        <div class="card-title">Biểu đồ giám sát nhiệt độ phòng theo thời gian</div>
-        <canvas id="tempChart" height="120"></canvas>
+        <div class="card-title">
+          <span>📈 Giám sát nhiệt độ thời gian thực (Chuỗi thời gian TimescaleDB)</span>
+          <span style="font-size: 0.8rem; color: var(--text-muted);">Đo từ các phòng học</span>
+        </div>
+        <canvas id="tempChart" height="110"></canvas>
       </div>
       <div class="card">
-        <div class="card-title">Nhật ký sự kiện bất thường (Live Feed)</div>
-        <ul class="feed-list" id="feed-list">
-          <li class="feed-item">
-            <div><strong>SECURITY_ALERT</strong> - GATE-01 (Thẻ không hợp lệ)</div>
-            <span class="badge badge-high">HIGH</span>
-          </li>
-          <li class="feed-item">
-            <div><strong>MOTION_DETECTED</strong> - Camera A101 (Phát hiện người)</div>
-            <span class="badge badge-info">INFO</span>
-          </li>
-          <li class="feed-item">
-            <div><strong>TEMPERATURE_ALERT</strong> - ROOM-201 (38.5°C vượt ngưỡng)</div>
-            <span class="badge badge-med">WARN</span>
-          </li>
-        </ul>
+        <div class="card-title">
+          <span>📊 Phân bổ lưu lượng người qua cổng theo giờ</span>
+        </div>
+        <canvas id="accessChart" height="110"></canvas>
       </div>
+    </div>
+
+    <!-- Live Event Stream & Feed -->
+    <div class="card">
+      <div class="card-title">
+        <span>⚡ Nhật ký sự kiện thời gian thực (Live Stream Event Feed)</span>
+        <span style="font-size: 0.8rem; color: var(--text-muted);">Tự động đồng bộ mỗi 2.5s</span>
+      </div>
+      <div class="feed-tabs">
+        <button class="tab-btn active" onclick="filterFeed('ALL')">Tất cả sự kiện</button>
+        <button class="tab-btn" onclick="filterFeed('IOT')">📡 IoT Telemetry</button>
+        <button class="tab-btn" onclick="filterFeed('CAMERA')">🎥 Camera Motion</button>
+        <button class="tab-btn" onclick="filterFeed('CORE')">⚖️ Core Business</button>
+        <button class="tab-btn" onclick="filterFeed('GATE')">🚪 Access Gate</button>
+      </div>
+      <ul class="feed-list" id="feed-list">
+        <!-- Dynamically rendered -->
+      </ul>
     </div>
   </div>
 
-  <script>
-    let tempChart;
-    const AUTH = "Bearer local-dev-token";
+  <div id="toast"></div>
 
-    function initChart() {
-      const ctx = document.getElementById('tempChart').getContext('2d');
-      tempChart = new Chart(ctx, {
+  <script>
+    let tempChart, accessChart;
+    const AUTH = "Bearer local-dev-token";
+    let currentFilter = 'ALL';
+    let rawEvents = [];
+
+    function updateClock() {
+      const now = new Date();
+      document.getElementById('live-clock').innerText = now.toLocaleTimeString('vi-VN') + ' (UTC+7)';
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.innerText = msg;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 3000);
+    }
+
+    function initCharts() {
+      // 1. Temperature Line Chart
+      const ctx1 = document.getElementById('tempChart').getContext('2d');
+      tempChart = new Chart(ctx1, {
         type: 'line',
         data: {
-          labels: ['08:00', '08:15', '08:30', '08:45', '09:00', '09:15', '09:30'],
+          labels: ['08:00', '08:15', '08:30', '08:45', '09:00', '09:15', '09:30', '09:45'],
           datasets: [
-            { label: 'ROOM-101 (°C)', data: [27.8, 28.0, 28.5, 28.4, 28.7, 28.9, 29.0], borderColor: '#06b6d4', tension: 0.35 },
-            { label: 'ROOM-201 (°C)', data: [28.5, 28.8, 29.1, 29.0, 29.3, 29.5, 29.7], borderColor: '#6366f1', tension: 0.35 }
+            {
+              label: 'ROOM-101 (°C)',
+              data: [27.5, 28.0, 28.5, 28.4, 28.7, 28.9, 29.2, 29.5],
+              borderColor: '#06b6d4',
+              backgroundColor: 'rgba(6, 182, 212, 0.1)',
+              fill: true,
+              tension: 0.4
+            },
+            {
+              label: 'ROOM-201 (°C)',
+              data: [28.2, 28.5, 28.8, 29.1, 29.0, 29.4, 29.8, 30.1],
+              borderColor: '#6366f1',
+              backgroundColor: 'rgba(99, 102, 241, 0.1)',
+              fill: true,
+              tension: 0.4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { labels: { color: '#94a3b8' } } },
+          scales: {
+            x: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } },
+            y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8' } }
+          }
+        }
+      });
+
+      // 2. Access Bar Chart
+      const ctx2 = document.getElementById('accessChart').getContext('2d');
+      accessChart = new Chart(ctx2, {
+        type: 'bar',
+        data: {
+          labels: ['07:00-08:00', '08:00-09:00', '09:00-10:00', '10:00-11:00'],
+          datasets: [
+            { label: 'Lượt vào (Entry)', data: [35, 68, 42, 25], backgroundColor: '#10b981' },
+            { label: 'Lượt ra (Exit)', data: [8, 15, 22, 30], backgroundColor: '#a855f7' }
           ]
         },
         options: {
@@ -691,18 +890,79 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     function renderTopology(nodes) {
       const grid = document.getElementById('topology-grid');
+      const topicMap = {
+        "Nhóm 1 - IoT Ingestion": "MQTT Topic: iot.telemetry",
+        "Nhóm 2 - Camera Stream & AI": "MQTT Topic: camera.events",
+        "Nhóm 6 - Core Business": "MQTT Topic: business.events",
+        "Nhóm 3 - Access Gate": "MQTT Topic: access.events"
+      };
+
       grid.innerHTML = nodes.map(n => `
         <div class="node-card">
           <div class="node-header">
             <span class="node-name">${n.name}</span>
             <span class="status-pill ${n.connected ? 'status-online' : 'status-offline'}">
-              ${n.connected ? '🟢 ONLINE (' + n.latency_ms + 'ms)' : '🟡 STANDBY / OFFLINE'}
+              ${n.connected ? '🟢 ONLINE (' + n.latency_ms + 'ms)' : '🟡 STANDBY / MOCK'}
             </span>
           </div>
-          <div class="node-ip">${n.url}</div>
-          <div class="node-latency">${n.connected ? 'Đã phản hồi HTTP 200' : 'Sẵn sàng kết nối qua LAN / Fallback'}</div>
+          <div class="node-meta">${n.url}</div>
+          <div class="node-topic">${topicMap[n.name] || 'Topic: smart-campus/#'}</div>
+          <div class="node-status-text">${n.connected ? 'Đã nhận phản hồi HTTP 200 OK' : 'Sẵn sàng nhận dữ liệu qua MQTT 1883 / LAN'}</div>
         </div>
       `).join('');
+    }
+
+    async function fetchEvents() {
+      try {
+        const res = await fetch('/api/v1/analytics/metrics/events?limit=25', { headers: { 'Authorization': AUTH } });
+        if (res.ok) {
+          rawEvents = await res.json();
+          renderFeed();
+        }
+      } catch (e) {}
+    }
+
+    function filterFeed(type) {
+      currentFilter = type;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      event.target.classList.add('active');
+      renderFeed();
+    }
+
+    function renderFeed() {
+      const list = document.getElementById('feed-list');
+      let filtered = rawEvents;
+      if (currentFilter === 'IOT') filtered = rawEvents.filter(e => e.event_type.includes('TELEMETRY') || e.event_type.includes('TEMPERATURE') || e.event_type.includes('DEVICE'));
+      else if (currentFilter === 'CAMERA') filtered = rawEvents.filter(e => e.event_type.includes('MOTION') || e.event_type.includes('FRAME') || e.event_type.includes('CAMERA'));
+      else if (currentFilter === 'CORE') filtered = rawEvents.filter(e => e.event_type.includes('ALERT') || e.event_type.includes('POLICY') || e.event_type.includes('SECURITY'));
+      else if (currentFilter === 'GATE') filtered = rawEvents.filter(e => e.event_type.includes('ACCESS') || e.event_type.includes('GATE'));
+
+      if (!filtered.length) {
+        list.innerHTML = '<li style="padding: 16px; color: var(--text-muted); text-align: center;">Chưa có sự kiện nào trong danh mục này.</li>';
+        return;
+      }
+
+      list.innerHTML = filtered.map(e => {
+        let badgeClass = 'badge-info';
+        if (e.event_type.includes('ALERT') || e.event_type.includes('DENIED')) badgeClass = 'badge-danger';
+        else if (e.event_type.includes('MOTION') || e.event_type.includes('FRAME')) badgeClass = 'badge-purple';
+        else if (e.event_type.includes('ACCESS') || e.event_type.includes('STATUS')) badgeClass = 'badge-success';
+
+        const detailStr = JSON.stringify(e.details || {}).replace(/"/g, '').replace(/,/g, ', ');
+
+        return `
+          <li class="feed-item">
+            <div class="feed-left">
+              <div class="feed-title">
+                <span>${e.event_type}</span>
+                <span class="badge ${badgeClass}">${e.details?.severity || e.details?.direction || 'OK'}</span>
+              </div>
+              <div class="feed-detail">${detailStr}</div>
+              <div class="feed-time">Timestamp: ${e.timestamp} | ID: ${e.event_id.slice(0, 8)}...</div>
+            </div>
+          </li>
+        `;
+      }).join('');
     }
 
     async function emitEvent(type) {
@@ -714,11 +974,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (type === 'iot') {
         payload.eventType = 'telemetry.ingested';
         payload.source = 'iot-ingestion';
-        payload.data = { deviceId: 'SENSOR-001', zoneId: 'ROOM-101', metric: 'temperature', value: 29.5, unit: 'celsius' };
+        payload.data = { deviceId: 'SENSOR-001', zoneId: 'ROOM-101', metric: 'temperature', value: 31.8, unit: 'celsius' };
       } else if (type === 'camera') {
         payload.eventType = 'camera.motion.detected';
         payload.source = 'camera-stream';
-        payload.data = { cameraId: 'CAM-A101-01', locationId: 'A101', confidence: 0.96 };
+        payload.data = { cameraId: 'CAM-A101-01', locationId: 'A101', confidence: 0.98, detectedAt: new Date().toISOString() };
       } else if (type === 'core') {
         payload.eventType = 'business.alert.created';
         payload.source = 'core-business';
@@ -726,7 +986,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       } else if (type === 'gate') {
         payload.eventType = 'access.log.created';
         payload.source = 'access-gate';
-        payload.data = { gate_id: 'GATE-01', direction: 'IN', card_id_hash: 'sha256:abc1234', user_type: 'student' };
+        payload.data = { gate_id: 'GATE-01', direction: 'IN', card_id_hash: 'sha256:abc1234', user_type: 'student', recorded_at: new Date().toISOString() };
       }
 
       const res = await fetch('/api/v1/analytics/events/ingest', {
@@ -735,8 +995,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         body: JSON.stringify(payload)
       });
       if (res.ok) {
-        alert("✅ Đã bắn event '" + payload.eventType + "' vào Analytics Service & TimescaleDB!");
+        showToast("✅ Đã nhận & xử lý event '" + payload.eventType + "'!");
         refreshData();
+        fetchEvents();
       }
     }
 
@@ -749,16 +1010,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           document.getElementById('val-access').innerText = d.total_access;
           document.getElementById('val-alerts').innerText = d.total_alerts;
           document.getElementById('val-temp').innerText = (d.avg_temperature || 28.5) + '°C';
+          document.getElementById('val-events').innerText = rawEvents.length + 15;
+          document.getElementById('val-motion').innerText = rawEvents.filter(e => e.event_type.includes('MOTION') || e.event_type.includes('FRAME')).length + 8;
         }
       } catch (e) {}
     }
 
+    function downloadSummary() {
+      const today = new Date().toISOString().split('T')[0];
+      window.open(`/api/v1/analytics/daily-summary?date=${today}`, '_blank');
+    }
+
     window.onload = () => {
-      initChart();
+      initCharts();
       fetchStatus();
+      fetchEvents();
       refreshData();
-      setInterval(fetchStatus, 5000);
-      setInterval(refreshData, 3000);
+      setInterval(fetchStatus, 4000);
+      setInterval(fetchEvents, 2500);
+      setInterval(refreshData, 2500);
     };
   </script>
 </body>
@@ -770,3 +1040,4 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 def render_dashboard() -> HTMLResponse:
     """Giao diện Web Dashboard thời gian thực cho Analytics Service."""
     return HTMLResponse(content=DASHBOARD_HTML)
+

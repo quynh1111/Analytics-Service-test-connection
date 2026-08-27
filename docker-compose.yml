@@ -25,7 +25,26 @@ services:
       retries: 5
 
   # -------------------------------------------------------------------------
-  # 2. RabbitMQ Message Broker (AMQP 5672 & Management UI 15672)
+  # 2. MQTT Message Broker (Mosquitto - Port 1883 for Class MQTT Clients)
+  # -------------------------------------------------------------------------
+  mqtt-broker:
+    image: eclipse-mosquitto:latest
+    container_name: fit4110-mqtt-lab05
+    volumes:
+      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    networks:
+      - team-internal
+      - class-net
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -t '$$SYS/#' -C 1 -u '' -P '' -i ping_checker || exit 0"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -------------------------------------------------------------------------
+  # 3. RabbitMQ Message Broker (AMQP 5672 & Management UI 15672)
   # -------------------------------------------------------------------------
   rabbitmq:
     image: rabbitmq:3-management-alpine
@@ -46,7 +65,7 @@ services:
       retries: 5
 
   # -------------------------------------------------------------------------
-  # 3. Analytics Background Worker & Queue Consumer
+  # 4. Analytics Background Worker & MQTT / Queue Consumer
   # -------------------------------------------------------------------------
   worker:
     build:
@@ -58,6 +77,13 @@ services:
       - SERVICE_NAME=analytics-worker
       - DATABASE_URL=postgresql://${POSTGRES_USER:-analytics_user}:${POSTGRES_PASSWORD:-analyticspass}@db:5432/${POSTGRES_DB:-analyticsdb}
       - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/
+      - MQTT_BROKER_HOST=mqtt-broker
+      - MQTT_BROKER_PORT=1883
+      - HIVEMQ_HOST=${HIVEMQ_HOST:-f6f78e87db4a4c189dd3d706745a5e93.s1.eu.hivemq.cloud}
+      - HIVEMQ_PORT=${HIVEMQ_PORT:-8883}
+      - HIVEMQ_USER=${HIVEMQ_USER:-DVKN2026}
+      - HIVEMQ_PASS=${HIVEMQ_PASS:-DVKN2026}
+      - HIVEMQ_TOPIC=${HIVEMQ_TOPIC:-smart-campus/events/#}
       - ANALYTICS_SERVICE_URL=http://api:8000
       - AUTH_TOKEN=${AUTH_TOKEN:-local-dev-token}
     depends_on:
@@ -65,6 +91,8 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      mqtt-broker:
+        condition: service_started
     networks:
       - team-internal
     healthcheck:

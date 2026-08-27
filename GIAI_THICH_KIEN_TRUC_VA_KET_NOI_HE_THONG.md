@@ -1,205 +1,135 @@
-# BÁO CÁO GIẢI THÍCH CHI TIẾT KIẾN TRÚC VÀ CÁC KẾT NỐI DỊCH VỤ
+# TÀI LIỆU GIẢI THÍCH KIẾN TRÚC VÀ KẾT NỐI HỆ THỐNG MQTT (LAB 05)
 ## Học phần: FIT4110 – Dịch vụ kết nối và Công nghệ nền tảng
 ### Đề tài: Smart Campus Operations Platform – Analytics Service (`team-analytics`)
 ### Sinh viên thực hiện: Quỳnh Đinh Trọng (Analytics Team)
-### Tham chiếu hợp đồng: `event-contract-template.md` & `contracts/*.openapi.yaml`
+### Giao thức triển khai: MQTT (Eclipse Mosquitto Broker cổng 1883)
+### Hợp đồng tham chiếu: `event-contract-template.md`
 
 ---
 
-## 1. Tổng quan Đề tài và Vai trò của Analytics Service
+## 1. Vai trò của Analytics Service trong bài làm
 
-Trong hệ sinh thái **Smart Campus Operations Platform**, dịch vụ **Analytics Service (`team-analytics`)** đóng vai trò là **Bộ não phân tích và Trung tâm điều hành thông tin (Central Intelligence & Analytics Hub)**.
-
-Hệ thống đảm nhiệm 2 vai trò kỹ thuật cốt lõi:
-1. **Event Consumer (Hứng dữ liệu sự kiện bất đồng bộ - Asynchronous Ingestion):** Tiếp nhận toàn bộ luồng sự kiện từ 4 nhóm dịch vụ đối tác (IoT Ingestion, Camera/AI, Core Business, Access Gate) qua Message Queue (RabbitMQ) và REST Ingest.
-2. **Provider & Real-Time Dashboard (Cung cấp thống kê đồng bộ - Synchronous Query):** Lưu trữ dữ liệu chuỗi thời gian vào **TimescaleDB**, tổng hợp chỉ số, vẽ biểu đồ nhiệt độ, lưu lượng và cung cấp giao diện Web Dashboard quản trị thời gian thực.
+Trong bài Lab 05, nhóm **Analytics Service (Quỳnh Đinh Trọng)** đóng vai trò:
+1. **MQTT Message Broker trung tâm:** Cung cấp **Eclipse Mosquitto MQTT Broker** chạy trực tiếp trên máy (`192.168.1.51:1883`) để 4 nhóm dịch vụ trong lớp đẩy dữ liệu sự kiện lên theo 4 Topics chuẩn.
+2. **MQTT Subscriber & Data Storage:** Tiến trình **Worker** tự động đăng ký (subscribe) 4 Topics, bốc dữ liệu sự kiện và lưu trữ bền vững vào **TimescaleDB**.
+3. **Live Web Dashboard:** Hiển thị trực quan toàn bộ số liệu, biểu đồ nhiệt độ, lưu lượng quẹt thẻ và nhật ký sự kiện thời gian thực tại `http://localhost:8000/`.
 
 ---
 
-## 2. Sơ đồ Kiến trúc Tổng thể (Mô hình CQRS)
+## 2. Sơ đồ Kiến trúc Hệ thống MQTT
 
-Hệ thống áp dụng mô hình kiến trúc chuẩn **CQRS (Command Query Responsibility Segregation)**, tách biệt hoàn toàn giữa **Chiều Ghi (Bất đồng bộ)** và **Chiều Đọc (Đồng bộ)**:
+Toàn bộ luồng kết nối và xử lý dữ liệu hoạt động theo mô hình sau:
 
 ```text
-┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│                           1. CHIỀU GHI BẤT ĐỒNG BỘ (ASYNCHRONOUS WRITE PATH - QUEUE)                    │
-│                                                                                                         │
-│  ┌─────────────────────────┐   (iot.telemetry)    ┌───────────────────────────────────────────────┐     │
-│  │ Nhóm 1: IoT Ingestion   ├─────────────────────►│                                               │     │
-│  │ (192.168.1.11:8000)     │                      │                                               │     │
-│  └─────────────────────────┘                      │                                               │     │
-│  ┌─────────────────────────┐   (camera.events)    │                                               │     │
-│  │ Nhóm 2: Camera & AI     ├─────────────────────►│           RabbitMQ Message Broker             │     │
-│  │ (192.168.1.21:8001)     │                      │         (Port 5672 AMQP / 15672 UI)           │     │
-│  └─────────────────────────┘                      │                                               │     │
-│  ┌─────────────────────────┐   (business.events)  │                                               │     │
-│  │ Nhóm 6: Core Business   ├─────────────────────►│                                               │     │
-│  │ (192.168.1.61:8001)     │                      │                                               │     │
-│  └─────────────────────────┘                      │                                               │     │
-│  ┌─────────────────────────┐   (access.events)    │                                               │     │
-│  │ Nhóm 3: Access Gate     ├─────────────────────►│                                               │     │
-│  │ (192.168.1.31:8000)     │                      └───────────────────────┬───────────────────────┘     │
-│  └─────────────────────────┘                                              │                             │
-│                                                                           ▼                             │
-│                                                          ┌─────────────────────────────────┐            │
-│                                                          │  Background Queue Consumer      │            │
-│                                                          │  (fit4110-worker-lab05 / 9001)  │            │
-│                                                          └────────────────┬────────────────┘            │
-└───────────────────────────────────────────────────────────────────────────┼─────────────────────────────┘
-                                                                            │
-                                                                            ▼ (Lưu chuỗi thời gian)
-                                                           ┌─────────────────────────────────┐
-                                                           │      TimescaleDB Database       │
-                                                           │   (PostgreSQL 15 Hypertables)   │
-                                                           └────────────────▲────────────────┘
-                                                                            │
-┌───────────────────────────────────────────────────────────────────────────┼─────────────────────────────┐
-│                           2. CHIỀU ĐỌC ĐỒNG BỘ (SYNCHRONOUS READ PATH - REST API)                       │
-│                                                                           │ (Truy vấn SQL tức thì)      │
-│                                                          ┌────────────────┴────────────────┐            │
-│                                                          │  Analytics API & Operations Hub │            │
-│                                                          │  (fit4110-api-lab05 / Port 8000)│            │
-│                                                          └────────────────▲────────────────┘            │
-│                                                                           │                             │
-│                                        HTTP GET Request                   │ JSON Response (200 OK)      │
-│                                        (/daily-summary, /metrics/...)     │ (Latency ~10-40ms)          │
-│                                                                           │                             │
-│                                                          ┌────────────────┴────────────────┐            │
-│                                                          │   Live Web Operations Dashboard │            │
-│                                                          │   (http://localhost:8000/)      │            │
-│                                                          └─────────────────────────────────┘            │
-└─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                               LUỒNG ĐẨY SỰ KIỆN QUA MQTT (ASYNCHRONOUS)                                │
+│                                                                                                        │
+│   ┌───────────────────────────┐   Topic: iot.telemetry        ┌────────────────────────────────────┐   │
+│   │ Nhóm 1: IoT Ingestion     ├──────────────────────────────►│                                    │   │
+│   │ (192.168.1.11:8000)       │                               │                                    │   │
+│   └───────────────────────────┘                               │                                    │   │
+│   ┌───────────────────────────┐   Topic: camera.events        │       Eclipse Mosquitto            │   │
+│   │ Nhóm 2: Camera & AI       ├──────────────────────────────►│          MQTT Broker               │   │
+│   │ (192.168.1.21:8001)       │                               │       (192.168.1.51:1883)          │   │
+│   └───────────────────────────┘                               │                                    │   │
+│   ┌───────────────────────────┐   Topic: business.events      │                                    │   │
+│   │ Nhóm 6: Core Business     ├──────────────────────────────►│                                    │   │
+│   │ (192.168.1.61:8001)       │                               │                                    │   │
+│   └───────────────────────────┘                               │                                    │   │
+│   ┌───────────────────────────┐   Topic: access.events        │                                    │   │
+│   │ Nhóm 3: Access Gate       ├──────────────────────────────►│                                    │   │
+│   │ (192.168.1.31:8000)       │                               └─────────────────┬──────────────────┘   │
+│   └───────────────────────────┘                                                 │                      │
+│                                                                                 │                      │
+│                                                               📡 Subscribe 4 Topics (QoS 1)            │
+│                                                                                 │                      │
+│                                                                                 ▼                      │
+│                                                              ┌─────────────────────────────────────┐   │
+│                                                              │  MQTT Subscriber Worker (paho-mqtt) │   │
+│                                                              │  - Tự động chuẩn hóa EventEnvelope  │   │
+│                                                              │  - Kiểm tra chống trùng Idempotency │   │
+│                                                              └──────────────────┬──────────────────┘   │
+└─────────────────────────────────────────────────────────────────────────────────┼──────────────────────┘
+                                                                                  │
+                                                                                  ▼ (Ghi dữ liệu)
+                                                               ┌─────────────────────────────────────┐
+                                                               │        TimescaleDB Database         │
+                                                               │     (PostgreSQL 15 Hypertables)     │
+                                                               └──────────────────▲──────────────────┘
+                                                                                  │
+┌─────────────────────────────────────────────────────────────────────────────────┼──────────────────────┐
+│                               LUỒNG HIỂN THỊ WEB DASHBOARD (SYNCHRONOUS)        │                      │
+│                                                                                 │ (Truy vấn tức thì)   │
+│                                                              ┌──────────────────┴──────────────────┐   │
+│                                                              │         Analytics REST API          │   │
+│                                                              │       (FastAPI - Port 8000)         │   │
+│                                                              └──────────────────▲──────────────────┘   │
+│                                                                                 │                      │
+│                                                HTTP GET /daily-summary          │ JSON Response (200)  │
+│                                                (Tự động đồng bộ mỗi 2.5s)       │ (~10ms)              │
+│                                                                                 │                      │
+│                                                              ┌──────────────────┴──────────────────┐   │
+│                                                              │    Live Operations Web Dashboard    │   │
+│                                                              │     (http://192.168.1.51:8000/)     │   │
+│                                                              └─────────────────────────────────────┘   │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 3. Chi tiết 4 Kết nối Dịch vụ Upstream (4 Dependencies)
+## 3. Chi tiết 4 Kết nối MQTT chuẩn theo Hợp đồng `event-contract-template.md`
+
+Hệ thống đã triển khai chính xác 4 Topics theo hợp đồng:
+
+| Nhóm Dịch vụ | MQTT Topic bắt buộc | QoS | Các loại Events tiếp nhận & Lưu trữ |
+|---|:---:|:---:|---|
+| **Nhóm 1 (IoT Ingestion)** | **`iot.telemetry`** | 1 | • **`telemetry.ingested`**: Đo nhiệt độ, tính trung bình `avg_temperature`, cảnh báo nếu >35°C.<br>• **`device.status.changed`**: Trạng thái thiết bị `ONLINE`/`OFFLINE`. |
+| **Nhóm 2 (Camera Stream & AI)** | **`camera.events`** | 1 | • **`camera.motion.detected`**: Phát hiện chuyển động `confidence`.<br>• **`camera.frame.analyzed`**: Kết quả phân tích hình ảnh `imageRef`.<br>• **`camera.status.changed`**: Trạng thái camera. |
+| **Nhóm 6 (Core Business)** | **`business.events`** | 1 | • **`business.alert.created`**: Cảnh báo sức chứa `CAPACITY_LIMIT`, tăng `total_alerts`.<br>• **`business.policy.decision.created`**: Quyết định chính sách `ALLOW`/`DENY`.<br>• **`business.alert.resolved`**: Đánh dấu sự cố đã xử lý. |
+| **Nhóm 3 (Access Gate)** | **`access.events`** | 1 | • **`access.log.created`** & **`access.swipe.processed`**: Quẹt thẻ qua cổng, tăng `total_access`.<br>• **`access.denied`**: Bị từ chối mở cổng. |
 
 ---
 
-### 📡 3.1. Nhóm 1 — IoT Ingestion Service (Dependency Pair 06)
-- **Địa chỉ thực tế:** `http://192.168.1.11:8000`
-- **Queue / Topic:** `iot.telemetry`
-- **Cơ chế:** Message Queue (Bất đồng bộ) hoặc REST Ingest (`POST /api/v1/analytics/events/ingest`)
-- **Các sự kiện trao đổi:**
-  1. **`telemetry.ingested`**: Gửi số đo cảm biến (nhiệt độ, độ ẩm, mã thiết bị `deviceId`, mã phòng `zoneId`).
-  2. **`device.status.changed`**: Báo cáo trạng thái thiết bị (`ONLINE` / `OFFLINE`).
-- **Nghiệp vụ Analytics xử lý:**
-  - Ghi vào Hypertable `telemetry_readings` trong TimescaleDB.
-  - Tự động tính toán nhiệt độ trung bình của campus (`avg_temperature`) phục vụ API `TemperatureMetric` và báo cáo `DailySummaryReport`.
-  - Tự động phát hiện bất thường: Nếu nhiệt độ vượt quá 35.0°C, hệ thống tự sinh cảnh báo `TEMPERATURE_ALERT` đẩy lên Dashboard.
+## 4. Chuẩn hóa Cấu trúc Dữ liệu Event (Event Envelope)
+
+Mọi message từ 4 Topics khi gửi về MQTT Broker đều được Worker chuẩn hóa theo đúng cấu trúc Envelope bắt buộc:
+
+```json
+{
+  "eventId": "UUID v4 (bắt buộc, dùng để chống xử lý trùng lặp)",
+  "eventType": "Tên sự kiện (ví dụ: telemetry.ingested, camera.motion.detected)",
+  "occurredAt": "ISO 8601 UTC Timestamp (ví dụ: 2026-08-27T09:15:00Z)",
+  "correlationId": "UUID v4 (dùng để truy vết chuỗi nghiệp vụ)",
+  "source": "Tên service phát sinh (iot-ingestion, camera-stream, core-business, access-gate)",
+  "data": {
+    /* Dữ liệu nghiệp vụ chi tiết của từng sự kiện */
+  }
+}
+```
 
 ---
 
-### 🎥 3.2. Nhóm 2 — Camera Stream & AI Vision Service (Dependency Pair 07)
-- **Địa chỉ thực tế:** `http://192.168.1.21:8001`
-- **Queue / Topic:** `camera.events`
-- **Cơ chế:** Message Queue (Bất đồng bộ) & REST Call (`POST /predict`, `POST /detect`)
-- **Các sự kiện trao đổi:**
-  1. **`camera.motion.detected`**: Phát hiện chuyển động tại khu vực kèm độ tin cậy `confidence` (ví dụ 95%).
-  2. **`camera.frame.analyzed`**: Kết quả phân tích AI nhận diện đối tượng (người, phương tiện) và tham chiếu ảnh `imageRef`.
-  3. **`camera.status.changed`**: Trạng thái camera hoạt động/mất kết nối.
-- **Nghiệp vụ Analytics xử lý:**
-  - Ghi vào bảng `anomaly_events` trong TimescaleDB.
-  - Hiển thị trực quan cảnh báo phát hiện chuyển động tức thì trên mục **Live Anomaly Feed** của Dashboard.
-  - Hỗ trợ gọi đồng bộ sang API AI (`POST /predict`, `POST /detect`) khi cần nhận diện ảnh chuyên sâu.
+## 5. Các thành phần chính đã làm trong hệ thống
+
+1. **`mosquitto/config/mosquitto.conf`**:
+   - Mở Listener cổng `1883` cho kết nối MQTT nội bộ và toàn mạng LAN.
+   - Bật `allow_anonymous true` để các nhóm trong lớp kết nối nhanh không cần mật khẩu.
+2. **`src/worker/mqtt_subscriber.py`**:
+   - Sử dụng thư viện `paho-mqtt` chạy background thread.
+   - Tự động subscribe 4 topics: `iot.telemetry`, `camera.events`, `business.events`, `access.events`.
+   - Có cơ chế tự động kết nối lại (Auto-reconnect) nếu mất mạng.
+3. **`src/analytics_app/main.py` & TimescaleDB**:
+   - Xử lý và lưu trữ toàn bộ 10 loại sự kiện vào TimescaleDB Hypertables.
+   - Chống xử lý trùng lặp (Idempotent Consumer) theo `eventId`.
+4. **Live Web Dashboard (`/` và `/dashboard`)**:
+   - Giao diện Dark-mode Glassmorphism tại `http://localhost:8000/`.
+   - Hiển thị 6 chỉ số KPI, bảng trạng thái kết nối mạng LAN của 4 nhóm, biểu đồ Chart.js nhiệt độ & lưu lượng cổng, kèm nhật ký sự kiện Live Stream.
 
 ---
 
-### ⚖️ 3.3. Nhóm 6 — Core Business Policy Service (Dependency Pair 08)
-- **Địa chỉ thực tế:** `http://192.168.1.61:8001`
-- **Queue / Topic:** `business.events`
-- **Cơ chế:** Message Queue (Bất đồng bộ)
-- **Các sự kiện trao đổi:**
-  1. **`business.alert.created`**: Sự cố an ninh (quá tải sức chứa phòng, vi phạm giờ giới nghiêm, thẻ không hợp lệ).
-  2. **`business.policy.decision.created`**: Quyết định thực thi chính sách (`ALLOW` / `DENY`).
-  3. **`business.alert.resolved`**: Đánh dấu cảnh báo đã được giải quyết xong (`RESOLVED`).
-- **Nghiệp vụ Analytics xử lý:**
-  - Ghi vào bảng `business_alerts` trong TimescaleDB.
-  - Tự động cộng tổng số lượng cảnh báo an ninh vào chỉ số `total_alerts` trên Dashboard.
+## 6. Giải thích Dữ liệu trên Dashboard
 
----
-
-### 🚪 3.4. Nhóm 3 — Access Gate Control Service (Dependency Pair 09)
-- **Địa chỉ thực tế:** `http://192.168.1.31:8000`
-- **Queue / Topic:** `access.events`
-- **Cơ chế:** Message Queue (Bất đồng bộ)
-- **Các sự kiện trao đổi:**
-  1. **`access.log.created`**: Ghi nhận lượt quẹt thẻ qua cổng (hóa mã thẻ `card_id_hash`, chiều `IN` hoặc `OUT`, đối tượng `student`/`staff`).
-  2. **`access.denied`**: Ghi nhận các trường hợp bị từ chối mở cổng do không đủ quyền hạn.
-- **Nghiệp vụ Analytics xử lý:**
-  - Ghi vào Hypertable `access_logs` trong TimescaleDB.
-  - Tự động cộng tổng lượt ra/vào cổng vào chỉ số `total_access` trên Dashboard.
-  - Thống kê lưu lượng phân bổ theo từng khung giờ (`AccessStatMetric`) để phát hiện giờ cao điểm.
-
----
-
-## 4. Giải thích Chiều Đọc Đồng bộ: Từ TimescaleDB ra Dashboard
-
-### ❓ Câu hỏi: "Từ TimescaleDB ra Dashboard là kết nối đồng bộ à?"
-👉 **Trả lời: CHÍNH XÁC 100%!**
-
-### Cơ chế hoạt động:
-1. **Trình duyệt Web Dashboard** định kỳ gửi request: `GET /api/v1/analytics/daily-summary?date=2026-08-27` (hoặc `/metrics/temperature`).
-2. **Analytics API** nhận request, thực hiện truy vấn SQL đọc dữ liệu trực tiếp từ **TimescaleDB**.
-3. **Analytics API** tính toán và trả về ngay gói tin JSON với mã `200 OK`.
-4. **Dashboard** nhận được JSON và cập nhật ngay con số, vẽ lại biểu đồ đường Chart.js.
-
-### Tại sao chiều này bắt buộc phải là ĐỒNG BỘ?
-- Vì người dùng thao tác trên màn hình cần thấy số liệu **ngay lập tức** (độ trễ dưới 40ms). Mô hình Request-Response (Đồng bộ) là lựa chọn tối ưu và tiêu chuẩn cho Web/Dashboard.
-
----
-
-## 5. Giải thích 4 Nút "Giả Lập" trên Giao Diện Dashboard
-
-Trên Dashboard có 4 nút bấm thao tác nhanh:
-1. 📡 **Giả lập Telemetry (Nhóm 1):** Đóng vai cảm biến IoT gửi `telemetry.ingested` (nhiệt độ 29.5°C). Biểu đồ nhiệt độ cập nhật ngay.
-2. 🎥 **Giả lập Motion (Nhóm 2):** Đóng vai Camera AI gửi `camera.motion.detected`. Live Feed nhảy thêm 1 dòng phát hiện chuyển động.
-3. ⚖️ **Giả lập Alert (Nhóm 6):** Đóng vai Core Business gửi `business.alert.created`. Ô cảnh báo màu đỏ (`total_alerts`) tăng lên **+1**.
-4. 🚪 **Giả lập Access Log (Nhóm 3):** Đóng vai Access Gate gửi `access.log.created`. Ô lượt ra/vào (`total_access`) tăng lên **+1**.
-
-> **Ý nghĩa thực tế:** Giúp bạn **tự tin 100% khi thuyết trình demo cho giảng viên** mà không bị gián đoạn nếu các máy tính của nhóm đối tác bị mất kết nối mạng LAN hoặc chưa bật dịch vụ.
-
----
-
-## 6. Danh mục 8 Containers Đang Vận Hành trong `docker-compose.yml`
-
-| STT | Container Name | Service | Cổng Host | Vai trò chi tiết |
-|:---:|---|---|:---:|---|
-| **1** | `fit4110-api-lab05` | **`api`** | **`8000`** | **Analytics API & Live Dashboard:** Backend FastAPI phục vụ REST API và giao diện Web Dashboard quản trị. |
-| **2** | `fit4110-rabbitmq-lab05` | **`rabbitmq`** | **`5672`<br>`15672`** | **Message Broker:** Hàng đợi tin nhắn AMQP cho các nhóm gửi event bất đồng bộ, kèm Web UI quản lý tại cổng 15672. |
-| **3** | `fit4110-worker-lab05` | **`worker`** | *Nội bộ (9001)* | **Queue Consumer & Rollup Worker:** Dùng thư viện `aio-pika` lắng nghe 4 Queues và lưu trữ TimescaleDB. |
-| **4** | `fit4110-db-lab05` | **`db`** | **`5432`** | **TimescaleDB Database:** Cơ sở dữ liệu chuỗi thời gian PostgreSQL 15 với Named Volume `db-data`. |
-| **5** | `fit4110-ai-lab05` | **`ai-service`** | **`9000`** | **Camera & AI Vision (Nhóm 2 fallback):** Xử lý nhận diện `/detect`, `/predict`. |
-| **6** | `fit4110-iot-lab05` | **`iot-service`** | **`8001`** | **IoT Ingestion (Nhóm 1 fallback):** Phát sinh dữ liệu cảm biến đo nhiệt độ. |
-| **7** | `fit4110-core-lab05` | **`core-service`** | **`8003`** | **Core Business (Nhóm 6 fallback):** Đánh giá chính sách và phát sinh cảnh báo an ninh. |
-| **8** | `fit4110-gate-lab05` | **`gate-service`** | **`8004`** | **Access Gate (Nhóm 3 fallback):** Xác thực quẹt thẻ ra/vào cổng. |
-
----
-
-## 7. Các Điểm Nổi Bật & Tiêu Chuẩn Kỹ Thuật (Best Practices)
-
-1. **Idempotent Ingestion (Chống xử lý lặp):**
-   - Dựa trên mã `eventId` (UUID v4). Nếu upstream service gửi trùng hoặc retry do mạng lag, Analytics Service trả về `200 OK` và bỏ qua, không ghi trùng dữ liệu.
-2. **Chuẩn hóa lỗi RFC 7807/9457 (ProblemDetails):**
-   - Mọi lỗi (400, 401, 422) đều trả về định dạng `application/problem+json` kèm thông báo tiếng Việt rõ ràng.
-3. **Bảo mật Xác thực:**
-   - Sử dụng Bearer Token `Authorization: Bearer local-dev-token` cho toàn bộ các endpoints nội bộ và quản trị.
-4. **TimescaleDB Hypertables Tối ưu:**
-   - Các bảng `telemetry_readings` và `access_logs` được cấu hình dạng Hypertable phân vùng theo thời gian (`time`), cho phép truy vấn chuỗi thời gian tốc độ cao với hàng triệu bản ghi.
-5. **Chẩn đoán mạng LAN đa nhóm tức thì:**
-   - Endpoint `GET /api/v1/analytics/integration/status` kiểm tra đồng thời tình trạng kết nối tới 4 IP đối tác và trả về báo cáo chi tiết.
-6. **Kiểm thử tự động Newman:**
-   - Bộ test suite 24 requests đạt **44 / 44 Assertions PASS (100%)** với thời gian chạy trung bình dưới 50ms.
-
----
-
-## 8. Hướng dẫn Thao tác Thực tế khi Thuyết trình
-
-1. **Mở Live Web Dashboard:** Mở trình duyệt truy cập **`http://localhost:8000/`**.
-2. **Mở Quản lý Message Queue:** Mở trình duyệt truy cập **`http://localhost:15672`** (User: `guest`, Password: `guest`).
-3. **Mở Tài liệu Swagger API:** Truy cập **`http://localhost:8000/docs`**.
-4. **Chạy kiểm thử tự động toàn bộ hệ thống:**
-   ```bash
-   npm run test:compose
-   ```
+- **Kết nối mạng LAN:** Là **kết nối THẬT 100%**. Hệ thống kiểm tra trực tiếp địa chỉ IP của các nhóm trong lớp (Nhóm 1 `192.168.1.11` và Nhóm 2 `192.168.1.21` đã phản hồi `200 OK`).
+- **Dữ liệu số liệu & biểu đồ:** 
+  - Khi mới khởi động: Có một lượng dữ liệu mẫu ban đầu trong TimescaleDB để giao diện không bị trống.
+  - Khi các nhóm bắn tin MQTT thật vào cổng `1883`: Dữ liệu được ghi trực tiếp vào TimescaleDB và **Dashboard tự động nhảy số thật 100% theo thời gian thực**.
